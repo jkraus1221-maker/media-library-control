@@ -9,7 +9,7 @@ const state = {
   tab: 'dashboard',
   lists: {
     movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
-    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
+    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, selected: new Set(), groupedByShow: {} },
   },
 };
 
@@ -78,6 +78,67 @@ function optionalLine(item) {
   return `<div class="muted small">also has: ${uniq.map((c) => esc(langName(c))).join(', ')}</div>`;
 }
 
+
+function groupByShow(items) {
+  const grouped = {};
+  for (const item of items) {
+    const show = item.show || 'Unknown Show';
+    if (!grouped[show]) grouped[show] = [];
+    grouped[show].push(item);
+  }
+  return grouped;
+}
+
+function renderShowGroup(showName, episodes, st) {
+  const okCount = episodes.filter(e => e.status === 'ok').length;
+  const missingCount = episodes.filter(e => e.status === 'missing').length;
+  const coveragePct = Math.round((okCount / episodes.length) * 100);
+  
+  // Collapsed by default
+  const tiles = episodes.slice(0, 100).map((item) => {
+    const season = String(item.season).padStart(2, '0');
+    const ep = String(item.episode).padStart(2, '0');
+    const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
+    const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
+    
+    return `
+      <div class="tile ${statusClass}" data-id="${item.id}">
+        <div class="tile-header">
+          <label class="tile-checkbox">
+            <input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}>
+          </label>
+          <span class="tile-episode">S${season}E${ep}</span>
+          <span class="tile-status">${statusText}</span>
+        </div>
+        <div class="tile-title" title="${esc(item.title)}">${esc(item.title)}</div>
+        ${item.hasUntaggedSubtitles ? '<div class="tile-warn">untagged subs</div>' : ''}
+      </div>`;
+  }).join('');
+  
+  const moreCount = episodes.length - 100;
+  
+  return `
+    <div class="show-group">
+      <div class="show-header" data-show="${esc(showName)}">
+        <label class="show-checkbox">
+          <input type="checkbox" class="show-select" data-show="${esc(showName)}" ${episodes.every(e => st.selected.has(e.id)) ? 'checked' : ''}>
+        </label>
+        <span class="show-toggle">▶</span>
+        <b class="show-name">${esc(showName)}</b>
+        <span class="show-stats">
+          ${episodes.length} episode(s) · 
+          <span class="good">${okCount} covered</span>${missingCount > 0 ? ` · <span class="bad">${missingCount} missing</span>` : ''} · 
+          <span class="coverage-badge ${coveragePct >= 80 ? 'high' : coveragePct >= 40 ? 'mid' : 'low'}">${coveragePct}%</span>
+        </span>
+      </div>
+      <div class="tile-grid" style="display:none">
+        ${tiles}
+        ${moreCount > 0 ? `<div class="tile more">+ ${moreCount} more</div>` : ''}
+      </div>
+    </div>`;
+}
+
+
 function renderList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
@@ -85,6 +146,13 @@ function renderList(tab) {
 
   if (!st.items.length) {
     tbody.innerHTML = `<tr><td colspan="7" class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</td></tr>`;
+  } else if (tab === 'tv') {
+    // Group by show
+    const grouped = groupByShow(st.items);
+    st.groupedByShow = grouped;
+    tbody.innerHTML = Object.entries(grouped).map(([show, episodes]) => 
+      renderShowGroup(show, episodes, st)
+    ).join('');
   } else {
     tbody.innerHTML = st.items.map((item) => `
       <tr class="row ${item.status}">
@@ -103,6 +171,7 @@ function renderList(tab) {
       </tr>`).join('');
   }
 
+  // Wire checkboxes
   tbody.querySelectorAll('input[type=checkbox]').forEach((cb) => {
     cb.addEventListener('change', () => {
       if (cb.checked) st.selected.add(cb.dataset.id); else st.selected.delete(cb.dataset.id);
@@ -116,10 +185,48 @@ function renderList(tab) {
     });
   });
 
+  // Wire show toggles for TV
+  if (tab === 'tv') {
+    tbody.querySelectorAll('.show-header').forEach((header) => {
+      header.addEventListener('click', (e) => {
+        if (e.target.type === 'checkbox' || e.target.closest('label')) return;
+        const grid = header.nextElementSibling;
+        const toggle = header.querySelector('.show-toggle');
+        if (grid.style.display === 'none') {
+          grid.style.display = 'grid';
+          toggle.textContent = '▼';
+        } else {
+          grid.style.display = 'none';
+          toggle.textContent = '▶';
+        }
+      });
+    });
+    tbody.querySelectorAll('.show-select').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const show = cb.dataset.show;
+        const episodes = st.groupedByShow[show] || [];
+        if (cb.checked) episodes.forEach(e => st.selected.add(e.id));
+        else episodes.forEach(e => st.selected.delete(e.id));
+        renderList('tv');
+      });
+    });
+    tbody.querySelectorAll('.tile-checkbox input').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) st.selected.add(cb.dataset.id); 
+        else st.selected.delete(cb.dataset.id);
+        const tile = cb.closest('.tile');
+        if (cb.checked) tile.classList.add('selected');
+        else tile.classList.remove('selected');
+      });
+    });
+  }
+
   const from = st.total ? st.offset + 1 : 0;
   const to = st.offset + st.items.length;
-  $(`#${p}-meta`).textContent = `${st.total} item(s) match the filters`;
-  $(`#${p}-page-info`).textContent = st.total ? `showing ${from}–${to} of ${st.total}` : 'nothing to show';
+  $(`#${p}-meta`).textContent = tab === 'tv' 
+    ? `${Object.keys(st.groupedByShow || {}).length} show(s) on this page · ${st.total} total episode(s)`
+    : `${st.items.length} item(s) on this page · ${st.total} total`;
+  $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
 }
 
 async function loadList(tab) {
