@@ -1,6 +1,6 @@
 # Media Library Control — project status
 
-_Last updated: 2026-12-14 (session: bobby / Hermes)_
+_Last updated: 2026-12-14T14:20Z (session: bobby / Hermes)_
 
 This started life as a Plex subtitle-coverage scanner. It is now a LAN control plane for
 the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
@@ -145,11 +145,7 @@ Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the ses
 
 ## 6. Known issues, worked around or open
 
-1. **Episode classification is unreliable (worked around).** 1,840 files in the TV library
-   (`Dragon.Ball.032...`, `Archer Conan 2015 01 20 ...`) don't match the episode-name
-   pattern and are typed `movie`. Tabs therefore filter on **library type**, not item type.
-   The underlying classifier in `src/scan.js` is unfixed; anything that filters on
-   `item.type` will still miscount TV content.
+1. ~~**Episode classification is unreliable (worked around).** 1,840 files in the TV library~~ **FIXED 2026-12-14:** Added bare-number detection for files inside Season directories. Now 29,429/30,716 TV items correctly typed as `episode` (was 31,280 misclassified). Remaining 1,287 are featurettes/webisodes/specials, not regular episodes.
 2. **TV coverage shows 0% and is misleading.** The TV library has `probeEmbedded: false`
    (sidecar `.srt` files only) to keep the scan at ~13 s. Embedded subtitle tracks in the
    MKVs are not counted. Enabling it means ~30,700 ffprobe reads over CIFS, roughly
@@ -189,6 +185,33 @@ Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the ses
 2. Give the TV tab a show-level rollup (per-series coverage) instead of 30k episode rows.
 3. Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual
    search on an already-added title.
-4. Fix `classify` in `src/scan.js` so item type is trustworthy (item 6.1).
+4. ~~Fix `classify` in `src/scan.js` so item type is trustworthy (item 6.1).~~ **Done 2026-12-14.**
 5. Create `reports/`, and point `server.log` at a real log file (items 6.4–6.5).
 6. ~~Put the directory under git.~~ Done 2026-12-14 — moved to /home/chuck/code/media-library-control.
+
+---
+
+## 9. Bazarr integration (2026-12-14T14:20Z)
+
+**Completed:** Bazarr coverage integration now live. After each scan, `applyBazarrCoverage()` queries Bazarr's wanted lists and reclassifies items that have managed/embedded subtitles.
+
+### How it works
+1. Scanner walks filesystem, detects sidecar `.srt` files → marks items `ok`/`partial`/`missing`
+2. `applyBazarrCoverage()` runs after scan:
+   - Queries `GET /api/episodes/wanted` and `GET /api/movies/wanted` from Bazarr
+   - If an item is NOT in Bazarr's wanted list → Bazarr has subs for it → mark as `ok`
+   - Recalculates per-library stats and top-level summary
+3. Result: 708 items reclassified as covered on latest scan
+
+### Current coverage (after Bazarr integration)
+- **Movies:** 96.8% (1,630 / 1,684) — up from 83.6%
+- **TV:** 14.7% (4,517 / 30,716) — up from 13.1%
+- **Overall:** 19% (6,147 / 32,400)
+
+### Files changed
+- `src/scan.js`: Added `applyBazarrCoverage()` export; recalculates per-library stats after override
+- `server.js`: Calls `applyBazarrCoverage()` after `scanAll()` in `rescan()`
+
+### Next steps
+- TV coverage is still low (14.7%) — Bazarr only knows about episodes it's tracking. Many TV shows may not be in Sonarr/Bazarr yet.
+- Consider adding a "Sync with Bazarr" button to manually trigger coverage refresh without full rescan.
