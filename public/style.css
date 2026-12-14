@@ -148,6 +148,82 @@ header {
   color: var(--muted);
 }
 
+/* Episode list (replaces tile grid) */
+.episode-list {
+  background: var(--panel);
+  border-top: none;
+}
+
+.episode-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.episode-table th {
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+  background: #1a1a1a;
+}
+
+.episode-row {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s;
+}
+
+.episode-row:hover {
+  background: rgba(79, 140, 255, 0.06);
+}
+
+.episode-row.status-ok { background: rgba(63, 185, 80, 0.03); }
+.episode-row.status-partial { background: rgba(255, 193, 7, 0.03); }
+.episode-row.status-missing { background: rgba(248, 81, 73, 0.03); }
+
+.episode-cell {
+  padding: 8px 12px;
+  vertical-align: middle;
+}
+
+.episode-cell.episode-num {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.episode-cell.episode-status {
+  font-size: 16px;
+  text-align: center;
+  width: 30px;
+}
+
+.episode-row.status-ok .episode-status { color: var(--good); }
+.episode-row.status-partial .episode-status { color: var(--warn); }
+.episode-row.status-missing .episode-status { color: var(--bad); }
+
+.episode-cell.episode-title {
+  max-width: 400px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-cell.episode-subs {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.row-checkbox {
+  margin: 0;
+  cursor: pointer;
+}
+
 /* Tabs */
 .tabs {
   display: flex;

@@ -116,25 +116,30 @@ function renderShowGroup(showName, episodes, st) {
     // Sort episodes by episode number
     const sortedEps = seasonEps.sort((a, b) => (a.episode || 0) - (b.episode || 0));
     
-    // Render episode tiles (limit to 100 per season)
-    const tiles = sortedEps.slice(0, 100).map((item) => {
+    // Render episode rows (limit to 100 per season)
+    const rows = sortedEps.slice(0, 100).map((item) => {
       const season = String(item.season).padStart(2, '0');
       const ep = String(item.episode).padStart(2, '0');
       const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
       const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
       
       return `
-        <div class="tile ${statusClass}" data-id="${item.id}">
-          <div class="tile-header">
-            <label class="tile-checkbox">
+        <tr class="episode-row ${statusClass}" data-id="${item.id}">
+          <td class="episode-cell">
+            <label class="row-checkbox">
               <input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}>
             </label>
-            <span class="tile-episode">S${season}E${ep}</span>
-            <span class="tile-status">${statusText}</span>
-          </div>
-          <div class="tile-title" title="${esc(item.title)}">${esc(item.title)}</div>
-          ${item.hasUntaggedSubtitles ? '<div class="tile-warn">untagged subs</div>' : ''}
-        </div>`;
+          </td>
+          <td class="episode-cell episode-num">S${season}E${ep}</td>
+          <td class="episode-cell episode-status">${statusText}</td>
+          <td class="episode-cell episode-title" title="${esc(item.title)}">${esc(item.title)}</td>
+          <td class="episode-cell episode-subs">
+            ${item.subtitles && item.subtitles.length > 0 ? 
+              `${item.subtitles.length} subtitle(s)` : 
+              '<span class="muted">none</span>'}
+          </td>
+          ${item.hasUntaggedSubtitles ? '<td class="episode-cell"><span class="tag warn">untagged</span></td>' : ''}
+        </tr>`;
     }).join('');
     
     const moreCount = sortedEps.length - 100;
@@ -153,9 +158,22 @@ function renderShowGroup(showName, episodes, st) {
             <span class="coverage-badge ${seasonPct >= 80 ? 'high' : seasonPct >= 40 ? 'mid' : 'low'}">${seasonPct}%</span>
           </span>
         </div>
-        <div class="tile-grid" style="display:none">
-          ${tiles}
-          ${moreCount > 0 ? `<div class="tile more">+ ${moreCount} more</div>` : ''}
+        <div class="episode-list" style="display:none">
+          <table class="episode-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Ep</th>
+                <th>Status</th>
+                <th>Title</th>
+                <th>Subs</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows}
+              ${moreCount > 0 ? `<tr><td colspan="5" class="muted">+ ${moreCount} more episodes</td></tr>` : ''}
+            </tbody>
+          </table>
         </div>
       </div>`;
   });
@@ -259,13 +277,13 @@ function renderList(tab) {
     container.querySelectorAll('.season-header').forEach((header) => {
       header.addEventListener('click', (e) => {
         if (e.target.type === 'checkbox' || e.target.closest('label')) return;
-        const tileGrid = header.nextElementSibling;
+        const episodeList = header.nextElementSibling;
         const toggle = header.querySelector('.season-toggle');
-        if (tileGrid.style.display === 'none') {
-          tileGrid.style.display = 'grid';
+        if (episodeList.style.display === 'none') {
+          episodeList.style.display = 'block';
           toggle.textContent = '▼';
         } else {
-          tileGrid.style.display = 'none';
+          episodeList.style.display = 'none';
           toggle.textContent = '▶';
         }
       });
@@ -293,13 +311,13 @@ function renderList(tab) {
       });
     });
     
-    container.querySelectorAll('.tile-checkbox input').forEach((cb) => {
+    container.querySelectorAll('.row-checkbox input').forEach((cb) => {
       cb.addEventListener('change', () => {
         if (cb.checked) st.selected.add(cb.dataset.id); 
         else st.selected.delete(cb.dataset.id);
-        const tile = cb.closest('.tile');
-        if (cb.checked) tile.classList.add('selected');
-        else tile.classList.remove('selected');
+        const row = cb.closest('tr');
+        if (cb.checked) row.classList.add('selected');
+        else row.classList.remove('selected');
       });
     });
   }
