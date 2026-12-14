@@ -135,37 +135,76 @@
 
 <!-- ============ TV SHOWS ============ -->
 <div class="tab-panel" id="tab-tv">
-  <section class="panel">
-    <div class="filters">
-      <input id="tv-q" type="search" placeholder="Search show, episode, path…">
-      <select id="tv-lang"><option value="all">Any missing language</option></select>
-      <select id="tv-sort">
-        <option value="priority">Sort: problems first</option>
-        <option value="title">Sort: title</option>
-      </select>
-      <select id="tv-pagesize">
-        <option value="100">100 / page</option>
-        <option value="500" selected>500 / page</option>
-        <option value="1000">1000 / page</option>
-        <option value="5000">5000 / page</option>
-      </select>
-      <label class="check"><input type="checkbox" id="tv-selectAll"> select all shown</label>
-      <button id="tv-handoff" class="primary">Send selection to downloader</button>
-    </div>
-    <div id="tv-handoff-out" class="handoff hidden"></div>
-  </section>
+  <nav class="sub-tabs">
+    <button class="sub-tab-btn active" data-subtab="tv-subs">Subtitles</button>
+    <button class="sub-tab-btn" data-subtab="tv-find">Find Shows</button>
+  </nav>
 
-  <section class="panel">
-    <div id="tv-meta" class="muted"></div>
-    <div id="tv-table">
-      <!-- Show groups rendered here by JS -->
-    </div>
-    <div class="pager">
-      <button id="tv-prev">Previous</button>
-      <span id="tv-page-info" class="muted"></span>
-      <button id="tv-next">Next</button>
-    </div>
-  </section>
+  <!-- Sub-tab: Subtitles -->
+  <div class="sub-tab-panel active" id="tv-subs">
+    <section class="panel">
+      <div class="filters">
+        <input id="tv-q" type="search" placeholder="Search show, episode, path…">
+        <select id="tv-lang"><option value="all">Any missing language</option></select>
+        <select id="tv-sort">
+          <option value="priority">Sort: problems first</option>
+          <option value="title">Sort: title</option>
+        </select>
+        <select id="tv-pagesize">
+          <option value="100">100 / page</option>
+          <option value="500" selected>500 / page</option>
+          <option value="1000">1000 / page</option>
+          <option value="5000">5000 / page</option>
+        </select>
+        <label class="check"><input type="checkbox" id="tv-selectAll"> select all shown</label>
+        <button id="tv-handoff" class="primary">Send selection to downloader</button>
+      </div>
+      <div id="tv-handoff-out" class="handoff hidden"></div>
+    </section>
+
+    <section class="panel">
+      <div id="tv-meta" class="muted"></div>
+      <div id="tv-table">
+        <!-- Show groups rendered here by JS -->
+      </div>
+      <div class="pager">
+        <button id="tv-prev">Previous</button>
+        <span id="tv-page-info" class="muted"></span>
+        <button id="tv-next">Next</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Sub-tab: Find Shows -->
+  <div class="sub-tab-panel" id="tv-find">
+    <section class="panel">
+      <h2>Search Sonarr for TV shows</h2>
+      <div class="filters">
+        <input id="tv-arr-search" type="search" placeholder="Search for a TV show…" style="flex:2 1 400px">
+        <select id="tv-arr-quality">
+          <option value="">Any quality</option>
+          <option value="sd">SD</option>
+          <option value="hd">HD 720p+</option>
+          <option value="uhd">4K 2160p+</option>
+        </select>
+        <button id="tv-arr-search-btn" class="primary">Search</button>
+      </div>
+      <div id="tv-arr-results" class="muted small"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Add show to Sonarr</h2>
+      <div class="filters">
+        <select id="tv-arr-path">
+          <option value="">Loading paths…</option>
+        </select>
+        <input id="tv-arr-quality-profile" type="text" placeholder="Quality profile (optional)" style="flex:1 1 200px">
+        <label class="check"><input type="checkbox" id="tv-arr-monitored" checked> Monitor show</label>
+        <button id="tv-arr-add" class="primary" disabled>Add to Sonarr</button>
+      </div>
+      <div id="tv-arr-add-out" class="handoff hidden"></div>
+    </section>
+  </div>
 </div>
 
 <footer id="config-info" class="muted"></footer>

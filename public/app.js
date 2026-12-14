@@ -620,6 +620,17 @@ function wire() {
     btn.addEventListener('click', () => showTab(btn.dataset.tab));
   });
 
+  // Sub-tabs
+  document.querySelectorAll('.sub-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const parentPanel = btn.closest('.tab-panel');
+      parentPanel.querySelectorAll('.sub-tab-btn').forEach((b) => b.classList.remove('active'));
+      parentPanel.querySelectorAll('.sub-tab-panel').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      parentPanel.querySelector(`#${btn.dataset.subtab}`).classList.add('active');
+    });
+  });
+
   wireList('movies');
   wireList('tv');
 
