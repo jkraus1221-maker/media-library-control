@@ -369,12 +369,15 @@ async function scanAll(cfg, opts = {}) {
   const items = [];
   const libraries = [];
   const progress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+  
+  // Use provided libraries or all from config
+  const libsToScan = opts.libraries || cfg.libraries;
 
   if (cfg.probeEmbedded && !hasFfprobe(cfg.ffprobeBin)) {
     warnings.push('ffprobe not found: embedded subtitle tracks are not detected. Install ffmpeg or set probeEmbedded:false.');
   }
 
-  for (const lib of cfg.libraries) {
+  for (const lib of libsToScan) {
     if (!fs.existsSync(lib.path)) {
       warnings.push(`Library path does not exist: ${lib.name} -> ${lib.path}`);
       continue;

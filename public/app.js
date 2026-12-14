@@ -659,16 +659,29 @@ async function addToArr(itemId) {
 }
 
 /* ---------- rescan ---------- */
-async function rescan() {
-  $('#rescan').disabled = true;
-  $('#rescan').textContent = 'Scanning…';
+async function rescanMovies() {
+  $('#rescan-movies').disabled = true;
+  $('#rescan-movies').textContent = 'Scanning Movies…';
   try {
-    await api('/api/scan', { method: 'POST' });
+    await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'movie' }) });
     await loadState();
-    loadList('movies'); loadList('tv');
+    loadList('movies');
   } finally {
-    $('#rescan').disabled = false;
-    $('#rescan').textContent = 'Rescan';
+    $('#rescan-movies').disabled = false;
+    $('#rescan-movies').textContent = 'Resync Movies';
+  }
+}
+
+async function rescanTv() {
+  $('#rescan-tv').disabled = true;
+  $('#rescan-tv').textContent = 'Scanning TV…';
+  try {
+    await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'show' }) });
+    await loadState();
+    loadList('tv');
+  } finally {
+    $('#rescan-tv').disabled = false;
+    $('#rescan-tv').textContent = 'Resync TV';
   }
 }
 
@@ -735,7 +748,8 @@ function wire() {
   wireList('movies');
   wireList('tv');
 
-  $('#rescan').addEventListener('click', rescan);
+  $('#rescan-movies').addEventListener('click', rescanMovies);
+  $('#rescan-tv').addEventListener('click', rescanTv);
   $('#add-lib').addEventListener('click', addLibrary);
   $('#arr-lookup').addEventListener('click', arrLookup);
   $('#arr-lookup-term').addEventListener('keydown', (e) => { if (e.key === 'Enter') arrLookup(); });
