@@ -269,7 +269,12 @@ function deriveShow(lib, relPath, ep) {
         /\s+season\s+\d+/i.test(parts[i]) ||
         /\s+season\s+\d+-\d+/i.test(parts[i])) {
       const show = parts.slice(0, i).join(' / ');
-      if (show) return cleanTitle(show.split(path.sep).pop());
+      if (show) {
+        // Clean up show name by removing season info like "Season 1-7" or "Season 1"
+        let cleanShow = show.split(path.sep).pop();
+        cleanShow = cleanShow.replace(/\s+Season\s+\d+(-\d+)?\s*$/i, '');
+        return cleanTitle(cleanShow);
+      }
     }
   }
   if (parts.length) return cleanTitle(parts[parts.length - 1]);
