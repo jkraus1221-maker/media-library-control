@@ -262,7 +262,6 @@ async function loadList(tab) {
     while (fetched < totalToFetch) {
       const params = new URLSearchParams({
         q: $(`#${p}-q`).value,
-        status: $(`#${p}-status`).value,
         lang: $(`#${p}-lang`).value,
         sort: $(`#${p}-sort`).value,
         libraryType: 'show',
@@ -576,8 +575,13 @@ async function rescan() {
 function wireList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
-  [`#${p}-q`, `#${p}-status`, `#${p}-lang`, `#${p}-sort`].forEach((sel) => {
+  const filterSelectors = tab === 'tv' 
+    ? [`#${p}-q`, `#${p}-lang`, `#${p}-sort`]
+    : [`#${p}-q`, `#${p}-status`, `#${p}-lang`, `#${p}-sort`];
+  
+  filterSelectors.forEach((sel) => {
     const el = $(sel);
+    if (!el) return;
     el.addEventListener('change', () => { st.offset = 0; loadList(tab); });
     if (el.type === 'search') el.addEventListener('input', () => { st.offset = 0; loadList(tab); });
   });

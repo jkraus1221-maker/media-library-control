@@ -103,6 +103,12 @@
         <option value="priority">Sort: problems first</option>
         <option value="title">Sort: title</option>
       </select>
+      <select id="movies-pagesize">
+        <option value="100">100 / page</option>
+        <option value="500" selected>500 / page</option>
+        <option value="1000">1000 / page</option>
+        <option value="5000">5000 / page</option>
+      </select>
       <label class="check"><input type="checkbox" id="movies-selectAll"> select all shown</label>
       <button id="movies-handoff" class="primary">Send selection to downloader</button>
     </div>
@@ -132,16 +138,16 @@
   <section class="panel">
     <div class="filters">
       <input id="tv-q" type="search" placeholder="Search show, episode, path…">
-      <select id="tv-status">
-        <option value="all">All statuses</option>
-        <option value="missing" selected>Missing all subtitles</option>
-        <option value="partial">Partial coverage</option>
-        <option value="ok">Fully covered</option>
-      </select>
       <select id="tv-lang"><option value="all">Any missing language</option></select>
       <select id="tv-sort">
         <option value="priority">Sort: problems first</option>
         <option value="title">Sort: title</option>
+      </select>
+      <select id="tv-pagesize">
+        <option value="100">100 / page</option>
+        <option value="500" selected>500 / page</option>
+        <option value="1000">1000 / page</option>
+        <option value="5000">5000 / page</option>
       </select>
       <label class="check"><input type="checkbox" id="tv-selectAll"> select all shown</label>
       <button id="tv-handoff" class="primary">Send selection to downloader</button>
