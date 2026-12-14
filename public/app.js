@@ -142,10 +142,10 @@ function renderShowGroup(showName, episodes, st) {
 function renderList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
-  const tbody = $(`#${p}-table tbody`);
+  const container = tab === 'tv' ? $(`#${p}-table`) : $(`#${p}-table tbody`);
 
   if (!st.items.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</td></tr>`;
+    container.innerHTML = `<p class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</p>`;
   } else if (tab === 'tv') {
     // Group by show
     const grouped = groupByShow(st.items);
@@ -158,14 +158,14 @@ function renderList(tab) {
     const endIdx = startIdx + showsPerPage;
     const showsOnPage = showNames.slice(startIdx, endIdx);
     
-    tbody.innerHTML = showsOnPage.map((showName) => 
+    container.innerHTML = showsOnPage.map((showName) => 
       renderShowGroup(showName, grouped[showName], st)
     ).join('');
     
     st.showsOnPage = showsOnPage.length;
     st.totalShows = showNames.length;
   } else {
-    tbody.innerHTML = st.items.map((item) => `
+    container.innerHTML = st.items.map((item) => `
       <tr class="row ${item.status}">
         <td><input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}></td>
         <td>${statusBadge(item.status)}</td>
@@ -183,12 +183,12 @@ function renderList(tab) {
   }
 
   // Wire checkboxes
-  tbody.querySelectorAll('input[type=checkbox]').forEach((cb) => {
+  container.querySelectorAll('input[type=checkbox]').forEach((cb) => {
     cb.addEventListener('change', () => {
       if (cb.checked) st.selected.add(cb.dataset.id); else st.selected.delete(cb.dataset.id);
     });
   });
-  tbody.querySelectorAll('button.arr-add').forEach((btn) => {
+  container.querySelectorAll('button.arr-add').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true; btn.textContent = '…';
       await addToArr(btn.dataset.id);
@@ -198,7 +198,7 @@ function renderList(tab) {
 
   // Wire show toggles for TV
   if (tab === 'tv') {
-    tbody.querySelectorAll('.show-header').forEach((header) => {
+    container.querySelectorAll('.show-header').forEach((header) => {
       header.addEventListener('click', (e) => {
         if (e.target.type === 'checkbox' || e.target.closest('label')) return;
         const grid = header.nextElementSibling;
@@ -212,7 +212,7 @@ function renderList(tab) {
         }
       });
     });
-    tbody.querySelectorAll('.show-select').forEach((cb) => {
+    container.querySelectorAll('.show-select').forEach((cb) => {
       cb.addEventListener('change', () => {
         const show = cb.dataset.show;
         const episodes = st.groupedByShow[show] || [];
@@ -221,7 +221,7 @@ function renderList(tab) {
         renderList('tv');
       });
     });
-    tbody.querySelectorAll('.tile-checkbox input').forEach((cb) => {
+    container.querySelectorAll('.tile-checkbox input').forEach((cb) => {
       cb.addEventListener('change', () => {
         if (cb.checked) st.selected.add(cb.dataset.id); 
         else st.selected.delete(cb.dataset.id);
