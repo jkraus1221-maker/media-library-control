@@ -248,33 +248,67 @@ async function loadList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
   
-  // For TV, we fetch all episodes and paginate by show client-side
+  // For TV, we fetch all episodes in batches and paginate by show client-side
   let limit = st.limit;
   let offset = 0;
+  let allItems = [];
+  
   if (tab === 'tv') {
-    // Fetch a large batch to ensure we have enough episodes for all shows
-    limit = 100000; // Fetch all episodes, then paginate by show client-side
-    offset = 0; // Always fetch from the start, we paginate client-side
+    // API caps at 2000 per request, so fetch in batches
+    const batchSize = 2000;
+    const totalToFetch = st.total || 30000; // Assume ~30k if not known yet
+    let fetched = 0;
+    
+    while (fetched < totalToFetch) {
+      const params = new URLSearchParams({
+        q: $(`#${p}-q`).value,
+        status: $(`#${p}-status`).value,
+        lang: $(`#${p}-lang`).value,
+        sort: $(`#${p}-sort`).value,
+        libraryType: 'show',
+        offset: String(fetched),
+        limit: String(batchSize),
+      });
+      
+      try {
+        const data = await api(`/api/items?${params}`);
+        allItems = allItems.concat(data.items);
+        fetched += data.items.length;
+        
+        // If we got fewer than batchSize, we're done
+        if (data.items.length < batchSize) break;
+        
+        // Update total if we got it
+        if (data.total) st.total = data.total;
+      } catch (err) {
+        console.error('Failed to fetch batch:', err);
+        break;
+      }
+    }
+    
+    st.items = allItems;
+  } else {
+    const params = new URLSearchParams({
+      q: $(`#${p}-q`).value,
+      status: $(`#${p}-status`).value,
+      lang: $(`#${p}-lang`).value,
+      sort: $(`#${p}-sort`).value,
+      libraryType: 'movie',
+      offset: String(st.offset),
+      limit: String(limit),
+    });
+    
+    try {
+      const data = await api(`/api/items?${params}`);
+      st.items = data.items;
+      st.total = data.total;
+    } catch (err) {
+      st.items = [];
+      st.total = 0;
+      $(`#${p}-meta`).textContent = `could not load items: ${err.message}`;
+    }
   }
   
-  const params = new URLSearchParams({
-    q: $(`#${p}-q`).value,
-    status: $(`#${p}-status`).value,
-    lang: $(`#${p}-lang`).value,
-    sort: $(`#${p}-sort`).value,
-    libraryType: tab === 'movies' ? 'movie' : 'show',
-    offset: String(offset),
-    limit: String(limit),
-  });
-  try {
-    const data = await api(`/api/items?${params}`);
-    st.items = data.items;
-    st.total = data.total;
-  } catch (err) {
-    st.items = [];
-    st.total = 0;
-    $(`#${p}-meta`).textContent = `could not load items: ${err.message}`;
-  }
   renderList(tab);
 }
 
