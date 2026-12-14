@@ -457,6 +457,63 @@ async function loadState() {
     : 'no scan yet';
   if (data.errors && data.errors.length) state.warnings = [...data.errors, ...state.warnings];
   loadHistory();
+  
+  // Show/hide progress bar based on scan state
+  const progressEl = $('#scan-progress');
+  if (data.scanning) {
+    progressEl.classList.remove('hidden');
+    pollScanProgress();
+  } else {
+    progressEl.classList.add('hidden');
+  }
+}
+
+function pollScanProgress() {
+  // Clear any existing interval
+  if (window.progressInterval) clearInterval(window.progressInterval);
+  
+  window.progressInterval = setInterval(async () => {
+    try {
+      const st = await api('/api/state');
+      
+      if (!st.scanning) {
+        // Scan finished, stop polling and refresh
+        clearInterval(window.progressInterval);
+        $('#scan-progress').classList.add('hidden');
+        await loadState();
+        await loadList('movies');
+        await loadList('tv');
+        return;
+      }
+      
+      // Update progress bar
+      const fillEl = $('#scan-progress-fill');
+      const textEl = $('#scan-progress-text');
+      const logEl = $('#scan-log');
+      
+      if (st.progress) {
+        // Parse progress message for percentage
+        const match = st.progress.message.match(/(\d+)\/(\d+)/);
+        if (match) {
+          const current = parseInt(match[1]);
+          const total = parseInt(match[2]);
+          const pct = (current / total) * 100;
+          fillEl.style.width = pct + '%';
+          textEl.textContent = `${current} / ${total} (${pct.toFixed(1)}%)`;
+        } else {
+          textEl.textContent = st.progress.message;
+        }
+      }
+      
+      // Update log
+      if (st.log && st.log.length > 0) {
+        logEl.innerHTML = st.log.map(line => `<div>${line}</div>`).join('');
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+    } catch (err) {
+      console.error('Progress poll error:', err);
+    }
+  }, 2000); // Poll every 2 seconds
 }
 
 /* ---------- *arr ---------- */

@@ -82,8 +82,15 @@
   </section>
 
   <section class="panel">
-    <h2>Warnings</h2>
-    <ul id="warnings" class="muted"></ul>
+    <h2>Status</h2>
+    <div id="state-out" class="muted">Loading…</div>
+    <div id="scan-progress" class="hidden">
+      <div class="progress-bar">
+        <div id="scan-progress-fill" class="progress-fill"></div>
+      </div>
+      <div id="scan-progress-text" class="muted small"></div>
+      <div id="scan-log" class="scan-log"></div>
+    </div>
   </section>
 </div>
 
