@@ -6,7 +6,8 @@ This started life as a Plex subtitle-coverage scanner. It is now a LAN control p
 the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
 and SABnzbd from the same UI.
 
-- **Location:** `/home/chuck/.hermes/profiles/bobby/cache/scratch`
+- **Location:** `/home/chuck/code/media-library-control` (moved out of scratch 2026-12-14 — scratch prunes after 24h idle; the old copy there is a stale duplicate)
+- **Git:** repo initialized 2026-12-14; `data/subtitles.db` (71MB) intentionally untracked (working copy on disk)
 - **Served at:** `http://10.10.1.170:4311` (binds `0.0.0.0:4311` — exposed on the LAN)
 - **Runtime:** Node v26.9.0, no npm dependencies (`node:sqlite` + built-ins only)
 - **Status:** running and verified against the live \*arr stack and real media
@@ -190,4 +191,4 @@ Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the ses
    search on an already-added title.
 4. Fix `classify` in `src/scan.js` so item type is trustworthy (item 6.1).
 5. Create `reports/`, and point `server.log` at a real log file (items 6.4–6.5).
-6. Put the directory under git.
+6. ~~Put the directory under git.~~ Done 2026-12-14 — moved to /home/chuck/code/media-library-control.
