@@ -38,6 +38,9 @@ const EPISODE_PATTERNS = [
   /\b(\d{1,2})[\s._-]?x[\s._-]?(\d{2,3})\b/i,
 ];
 
+// Bare-number pattern for files inside Season folders: "Show.Name.032" -> episode 32
+const BARE_NUMBER_RE = /(?:^|[\s._-])(\d{2,3})(?:[\s._-]|$)/;
+
 const SEASON_DIR_RE = /^(season|temporada|staffel)[\s._-]*\d+/i;
 
 const TITLE_NOISE = new Set([
@@ -54,7 +57,7 @@ const QUALITY_TOKEN_RE = /(1080p|720p|480p|2160p|\b4k\b|uhd|bluray|blu-?ray|bd-?
 const SUB_JUNK = new Set([
   'forced', 'internal', 'external', 'default', 'sdh', 'cc', 'closed', 'captions', 'burned', 'burnedsubs',
   'hardcoded', 'embed', 'embedded', 'original', 'full', 'complete', 'subs', 'subtitles', 'subtitle', 'dub',
-  'dubbed', 'clean', 'normal',
+  'dubbed', 'clean', 'normal', 'proper', 'repack', 'repackproper', 'real', 'remux', 'remastered',
 ]);
 
 function loadConfig(configPath) {
@@ -206,11 +209,25 @@ function walkLibrary(lib, cfg, warnings) {
   return files;
 }
 
-function episodeOf(name) {
+function episodeOf(name, parentDir = '') {
+  // First try standard SxxEyy patterns
   for (const re of EPISODE_PATTERNS) {
     const m = name.match(re);
     if (m) return { season: Number(m[1]), episode: Number(m[2]), raw: m[0] };
   }
+  
+  // If inside a Season directory, try bare-number pattern
+  if (parentDir && SEASON_DIR_RE.test(parentDir)) {
+    const m = name.match(BARE_NUMBER_RE);
+    if (m) {
+      // Extract season from directory name
+      const seasonMatch = parentDir.match(/(\d+)/);
+      if (seasonMatch) {
+        return { season: Number(seasonMatch[1]), episode: Number(m[1]), raw: m[1] };
+      }
+    }
+  }
+  
   return null;
 }
 
@@ -268,11 +285,12 @@ function parseSubtitleName(name) {
     const raw = tokens[i].toLowerCase();
     const code = resolveKnownLang(raw);
     if (code) { langs.unshift(code); consumed++; continue; }
-    if (SUB_JUNK.has(raw)) { consumed++; continue; }
+    if (SUB_JUNK.has(raw) || raw.startsWith('web') || raw === '1080p' || raw === '720p' || raw === '2160p' || /^(x264|x265|h264|h265|bluray|hddvd|webrip|hdr|dv|dolby|atmos|ddp|ddp5|aac|mp3|flac|opus|dts|truehd|10bit|8bit)$/i.test(raw)) { consumed++; continue; }
     break;
   }
   const keptTokens = tokens.slice(0, tokens.length - consumed);
   const ep = episodeOf(noExt);
+  
   return {
     langs,
     epKey: ep ? `s${String(ep.season).padStart(2, '0')}e${String(ep.episode).padStart(3, '0')}` : null,
@@ -332,6 +350,7 @@ function resolveRules(lib, title, show, relPath) {
   return { required, optional };
 }
 
+
 function itemId(fullPath) {
   return crypto.createHash('sha1').update(fullPath).digest('hex').slice(0, 16);
 }
@@ -382,7 +401,8 @@ async function scanAll(cfg, opts = {}) {
       for (const video of bucket.videos) {
         const relPath = path.relative(lib.path, video.full);
         const nameNoExt = video.name.replace(/\.[a-z0-9]+$/i, '');
-        const ep = episodeOf(nameNoExt);
+        const parentDir = path.basename(path.dirname(video.full));
+        const ep = episodeOf(nameNoExt, parentDir);
         const year = yearOf(nameNoExt);
         const show = lib.type === 'show' ? deriveShow(lib, relPath, ep) : null;
         const title = cleanTitle(nameNoExt);
