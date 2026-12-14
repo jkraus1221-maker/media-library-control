@@ -248,13 +248,13 @@ async function loadList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
   
-  // For TV, we need to fetch enough episodes to cover 500 shows
+  // For TV, we fetch all episodes and paginate by show client-side
   let limit = st.limit;
+  let offset = 0;
   if (tab === 'tv') {
-    // Fetch a large batch to ensure we have enough episodes for 500 shows
-    // Most shows have ~20-30 episodes, so 500 shows could be ~10k-15k episodes
-    // But we'll fetch in batches and group client-side
-    limit = 10000; // Fetch 10k episodes, then paginate by show client-side
+    // Fetch a large batch to ensure we have enough episodes for all shows
+    limit = 100000; // Fetch all episodes, then paginate by show client-side
+    offset = 0; // Always fetch from the start, we paginate client-side
   }
   
   const params = new URLSearchParams({
@@ -263,7 +263,7 @@ async function loadList(tab) {
     lang: $(`#${p}-lang`).value,
     sort: $(`#${p}-sort`).value,
     libraryType: tab === 'movies' ? 'movie' : 'show',
-    offset: String(st.offset),
+    offset: String(offset),
     limit: String(limit),
   });
   try {
