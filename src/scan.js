@@ -263,10 +263,11 @@ function cleanTitle(nameNoExt) {
 function deriveShow(lib, relPath, ep) {
   const parts = relPath.split(path.sep).slice(0, -1);
   for (let i = parts.length - 1; i >= 0; i--) {
-    // Match "Season X", "Sxx", or directory names that end with season info
+    // Match "Season X", "Sxx", "Season X-Y", or directory names that end with season info
     if (SEASON_DIR_RE.test(parts[i]) || 
         /^s[\s._-]*\d{1,2}$/i.test(parts[i]) ||
-        /\s+season\s+\d+/i.test(parts[i])) {
+        /\s+season\s+\d+/i.test(parts[i]) ||
+        /\s+season\s+\d+-\d+/i.test(parts[i])) {
       const show = parts.slice(0, i).join(' / ');
       if (show) return cleanTitle(show.split(path.sep).pop());
     }
