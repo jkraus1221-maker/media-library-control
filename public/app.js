@@ -9,7 +9,7 @@ const state = {
   tab: 'dashboard',
   lists: {
     movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
-    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, selected: new Set(), groupedByShow: {} },
+    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, selected: new Set(), groupedByShow: {}, showsPerPage: 500 },
   },
 };
 
@@ -150,9 +150,20 @@ function renderList(tab) {
     // Group by show
     const grouped = groupByShow(st.items);
     st.groupedByShow = grouped;
-    tbody.innerHTML = Object.entries(grouped).map(([show, episodes]) => 
-      renderShowGroup(show, episodes, st)
+    
+    // Paginate by show count (500 shows per page)
+    const showNames = Object.keys(grouped).sort();
+    const showsPerPage = st.showsPerPage || 500;
+    const startIdx = st.offset;
+    const endIdx = startIdx + showsPerPage;
+    const showsOnPage = showNames.slice(startIdx, endIdx);
+    
+    tbody.innerHTML = showsOnPage.map((showName) => 
+      renderShowGroup(showName, grouped[showName], st)
     ).join('');
+    
+    st.showsOnPage = showsOnPage.length;
+    st.totalShows = showNames.length;
   } else {
     tbody.innerHTML = st.items.map((item) => `
       <tr class="row ${item.status}">
@@ -223,15 +234,29 @@ function renderList(tab) {
 
   const from = st.total ? st.offset + 1 : 0;
   const to = st.offset + st.items.length;
-  $(`#${p}-meta`).textContent = tab === 'tv' 
-    ? `${Object.keys(st.groupedByShow || {}).length} show(s) on this page · ${st.total} total episode(s)`
-    : `${st.items.length} item(s) on this page · ${st.total} total`;
-  $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
+  if (tab === 'tv') {
+    $(`#${p}-meta`).textContent = `${st.showsOnPage || 0} show(s) on this page · ${st.totalShows || 0} total shows · ${st.total} total episodes`;
+    const totalPages = st.totalShows ? Math.ceil(st.totalShows / (st.showsPerPage || 500)) : 0;
+    $(`#${p}-page-info`).textContent = st.totalShows ? `Page ${Math.floor(st.offset / (st.showsPerPage || 500)) + 1} of ${totalPages} · showing ${from}–${to} of ${st.total} episodes` : 'nothing to show';
+  } else {
+    $(`#${p}-meta`).textContent = `${st.items.length} item(s) on this page · ${st.total} total`;
+    $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
+  }
 }
 
 async function loadList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
+  
+  // For TV, we need to fetch enough episodes to cover 500 shows
+  let limit = st.limit;
+  if (tab === 'tv') {
+    // Fetch a large batch to ensure we have enough episodes for 500 shows
+    // Most shows have ~20-30 episodes, so 500 shows could be ~10k-15k episodes
+    // But we'll fetch in batches and group client-side
+    limit = 10000; // Fetch 10k episodes, then paginate by show client-side
+  }
+  
   const params = new URLSearchParams({
     q: $(`#${p}-q`).value,
     status: $(`#${p}-status`).value,
@@ -239,7 +264,7 @@ async function loadList(tab) {
     sort: $(`#${p}-sort`).value,
     libraryType: tab === 'movies' ? 'movie' : 'show',
     offset: String(st.offset),
-    limit: String(st.limit),
+    limit: String(limit),
   });
   try {
     const data = await api(`/api/items?${params}`);
@@ -529,11 +554,26 @@ function wireList(tab) {
   });
   $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
   $(`#${p}-prev`).addEventListener('click', () => {
-    st.offset = Math.max(0, st.offset - st.limit);
+    if (tab === 'tv') {
+      // Page by show count
+      st.offset = Math.max(0, st.offset - (st.showsPerPage || 500));
+    } else {
+      st.offset = Math.max(0, st.offset - st.limit);
+    }
     loadList(tab);
   });
   $(`#${p}-next`).addEventListener('click', () => {
-    if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
+    if (tab === 'tv') {
+      // Page by show count
+      const showsPerPage = st.showsPerPage || 500;
+      const totalPages = st.totalShows ? Math.ceil(st.totalShows / showsPerPage) : 0;
+      if (st.offset / showsPerPage + 1 < totalPages) {
+        st.offset += showsPerPage;
+        loadList(tab);
+      }
+    } else {
+      if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
+    }
   });
 }
 
