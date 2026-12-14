@@ -1,7 +1,6 @@
 {
   "requiredLanguages": [
-    "eng",
-    "spa"
+    "eng"
   ],
   "optionalLanguages": [
     "fre",
@@ -15,8 +14,7 @@
       "type": "movie",
       "path": "/mnt/kraushouse/Plex/Movies",
       "requiredLanguages": [
-        "eng",
-        "spa"
+        "eng"
       ],
       "optionalLanguages": [
         "fre",
@@ -30,8 +28,7 @@
       "type": "show",
       "path": "/mnt/kraushouse/Plex/TV",
       "requiredLanguages": [
-        "eng",
-        "spa"
+        "eng"
       ],
       "optionalLanguages": [
         "fre",
@@ -39,7 +36,7 @@
         "ita",
         "por"
       ],
-      "probeEmbedded": false
+      "probeEmbedded": true
     }
   ],
   "ignoreDirs": [
@@ -87,6 +84,10 @@
         "root": "/mnt/kraushouse/Plex/TV",
         "app": "sonarr"
       }
-    ]
+    ],
+    "bazarr": {
+      "url": "http://10.10.1.165:6767",
+      "enabled": true
+    }
   }
 }

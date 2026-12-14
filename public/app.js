@@ -94,28 +94,71 @@ function renderShowGroup(showName, episodes, st) {
   const missingCount = episodes.filter(e => e.status === 'missing').length;
   const coveragePct = Math.round((okCount / episodes.length) * 100);
   
-  // Collapsed by default
-  const tiles = episodes.slice(0, 100).map((item) => {
-    const season = String(item.season).padStart(2, '0');
-    const ep = String(item.episode).padStart(2, '0');
-    const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
-    const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
-    
-    return `
-      <div class="tile ${statusClass}" data-id="${item.id}">
-        <div class="tile-header">
-          <label class="tile-checkbox">
-            <input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}>
-          </label>
-          <span class="tile-episode">S${season}E${ep}</span>
-          <span class="tile-status">${statusText}</span>
-        </div>
-        <div class="tile-title" title="${esc(item.title)}">${esc(item.title)}</div>
-        ${item.hasUntaggedSubtitles ? '<div class="tile-warn">untagged subs</div>' : ''}
-      </div>`;
-  }).join('');
+  // Group episodes by season
+  const bySeason = {};
+  episodes.forEach(ep => {
+    const season = ep.season || 0;
+    if (!bySeason[season]) bySeason[season] = [];
+    bySeason[season].push(ep);
+  });
   
-  const moreCount = episodes.length - 100;
+  // Sort seasons numerically
+  const seasonNums = Object.keys(bySeason).map(Number).sort((a, b) => a - b);
+  
+  // Render each season
+  let seasonHtml = '';
+  seasonNums.forEach(seasonNum => {
+    const seasonEps = bySeason[seasonNum];
+    const seasonOk = seasonEps.filter(e => e.status === 'ok').length;
+    const seasonMissing = seasonEps.filter(e => e.status === 'missing').length;
+    const seasonPct = Math.round((seasonOk / seasonEps.length) * 100);
+    
+    // Sort episodes by episode number
+    const sortedEps = seasonEps.sort((a, b) => (a.episode || 0) - (b.episode || 0));
+    
+    // Render episode tiles (limit to 100 per season)
+    const tiles = sortedEps.slice(0, 100).map((item) => {
+      const season = String(item.season).padStart(2, '0');
+      const ep = String(item.episode).padStart(2, '0');
+      const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
+      const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
+      
+      return `
+        <div class="tile ${statusClass}" data-id="${item.id}">
+          <div class="tile-header">
+            <label class="tile-checkbox">
+              <input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}>
+            </label>
+            <span class="tile-episode">S${season}E${ep}</span>
+            <span class="tile-status">${statusText}</span>
+          </div>
+          <div class="tile-title" title="${esc(item.title)}">${esc(item.title)}</div>
+          ${item.hasUntaggedSubtitles ? '<div class="tile-warn">untagged subs</div>' : ''}
+        </div>`;
+    }).join('');
+    
+    const moreCount = sortedEps.length - 100;
+    
+    seasonHtml += `
+      <div class="season-group" data-season="${seasonNum}">
+        <div class="season-header" data-season="${seasonNum}">
+          <label class="season-checkbox">
+            <input type="checkbox" class="season-select" data-season="${seasonNum}" data-show="${esc(showName)}">
+          </label>
+          <span class="season-toggle">▶</span>
+          <b class="season-name">Season ${seasonNum}</b>
+          <span class="season-stats">
+            ${seasonEps.length} episode(s) · 
+            <span class="good">${seasonOk} covered</span>${seasonMissing > 0 ? ` · <span class="bad">${seasonMissing} missing</span>` : ''} · 
+            <span class="coverage-badge ${seasonPct >= 80 ? 'high' : seasonPct >= 40 ? 'mid' : 'low'}">${seasonPct}%</span>
+          </span>
+        </div>
+        <div class="tile-grid" style="display:none">
+          ${tiles}
+          ${moreCount > 0 ? `<div class="tile more">+ ${moreCount} more</div>` : ''}
+        </div>
+      </div>`;
+  });
   
   return `
     <div class="show-group">
@@ -131,9 +174,8 @@ function renderShowGroup(showName, episodes, st) {
           <span class="coverage-badge ${coveragePct >= 80 ? 'high' : coveragePct >= 40 ? 'mid' : 'low'}">${coveragePct}%</span>
         </span>
       </div>
-      <div class="tile-grid" style="display:none">
-        ${tiles}
-        ${moreCount > 0 ? `<div class="tile more">+ ${moreCount} more</div>` : ''}
+      <div class="season-list" style="display:none">
+        ${seasonHtml}
       </div>
     </div>`;
 }
@@ -201,17 +243,34 @@ function renderList(tab) {
     container.querySelectorAll('.show-header').forEach((header) => {
       header.addEventListener('click', (e) => {
         if (e.target.type === 'checkbox' || e.target.closest('label')) return;
-        const grid = header.nextElementSibling;
+        const seasonList = header.nextElementSibling;
         const toggle = header.querySelector('.show-toggle');
-        if (grid.style.display === 'none') {
-          grid.style.display = 'grid';
+        if (seasonList.style.display === 'none') {
+          seasonList.style.display = 'block';
           toggle.textContent = '▼';
         } else {
-          grid.style.display = 'none';
+          seasonList.style.display = 'none';
           toggle.textContent = '▶';
         }
       });
     });
+    
+    // Wire season toggles
+    container.querySelectorAll('.season-header').forEach((header) => {
+      header.addEventListener('click', (e) => {
+        if (e.target.type === 'checkbox' || e.target.closest('label')) return;
+        const tileGrid = header.nextElementSibling;
+        const toggle = header.querySelector('.season-toggle');
+        if (tileGrid.style.display === 'none') {
+          tileGrid.style.display = 'grid';
+          toggle.textContent = '▼';
+        } else {
+          tileGrid.style.display = 'none';
+          toggle.textContent = '▶';
+        }
+      });
+    });
+    
     container.querySelectorAll('.show-select').forEach((cb) => {
       cb.addEventListener('change', () => {
         const show = cb.dataset.show;
@@ -221,6 +280,19 @@ function renderList(tab) {
         renderList('tv');
       });
     });
+    
+    // Wire season select checkboxes
+    container.querySelectorAll('.season-select').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const season = parseInt(cb.dataset.season);
+        const show = cb.dataset.show;
+        const episodes = (st.groupedByShow[show] || []).filter(e => e.season === season);
+        if (cb.checked) episodes.forEach(e => st.selected.add(e.id));
+        else episodes.forEach(e => st.selected.delete(e.id));
+        renderList('tv');
+      });
+    });
+    
     container.querySelectorAll('.tile-checkbox input').forEach((cb) => {
       cb.addEventListener('change', () => {
         if (cb.checked) st.selected.add(cb.dataset.id); 

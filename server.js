@@ -10,6 +10,7 @@ const { toCsv, missingManifest } = require('./src/export');
 const { downloadForItems } = require('./src/download');
 const dbStore = require('./src/db');
 const arr = require('./src/arr');
+const bazarr = require('./src/bazarr');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -25,6 +26,9 @@ const configPath = process.env.SUBTITLES_CONFIG || path.join(__dirname, 'config.
 const cfg = loadConfig(configPath);
 const db = dbStore.openDb(cfg);
 const arrInfo = arr.init(cfg);
+const bazarrInfo = bazarr.init(cfg);
+let bazarrIndex = null;
+let bazarrLastSync = null;
 
 let state = {
   result: null,
@@ -54,6 +58,7 @@ async function rescan() {
   try {
     const startedAt = new Date().toISOString();
     state.result = await scanAll(cfg, { onProgress: noteProgress });
+    
     state.lastScanAt = startedAt;
     state.lastScanMs = Date.now() - started;
     state.errors = [];
@@ -203,6 +208,76 @@ const server = http.createServer(async (req, res) => {
         libraries: publicConfig().libraries,
         summary: state.result ? state.result.summary : null,
       });
+    }
+
+    // ---- Bazarr (English-only subtitle fetching) ----
+
+    if (p === '/api/bazarr/status') {
+      const st = await bazarr.systemStatus();
+      const c = bazarr.bazarrCfg(cfg);
+      return send(res, 200, { ...st, configured: c.enabled, url: c.url, keySet: !!bazarr.bazarrKey(), index: bazarrIndex ? { episodes: bazarrIndex.epWantedCount, wantedMovies: bazarrIndex.mvWantedCount, lastSync: bazarrLastSync } : null });
+    }
+
+    if (p === '/api/bazarr/index' && req.method === 'GET') {
+      if (!bazarrIndex) return send(res, 400, { error: 'Index not built yet. POST /api/bazarr/sync to build it.' });
+      return send(res, 200, {
+        episodes: bazarrIndex.epWantedCount,
+        wantedMovies: bazarrIndex.mvWantedCount,
+        wantedMoviesRec: bazarrIndex.wantedMoviesRec,
+        lastSync: bazarrLastSync,
+      });
+    }
+
+    if (p === '/api/bazarr/sync' && req.method === 'POST') {
+      try {
+        bazarrIndex = await bazarr.buildIndex();
+        bazarrLastSync = new Date().toISOString();
+        return send(res, 200, { ok: true, episodes: bazarrIndex.epWantedCount, wantedMovies: bazarrIndex.mvWantedCount, at: bazarrLastSync });
+      } catch (err) {
+        return send(res, 502, { error: `Bazarr sync failed: ${err.message}` });
+      }
+    }
+
+    if (p === '/api/bazarr/match' && req.method === 'POST') {
+      // { itemIds: [...] } -> how each library item maps onto Bazarr
+      if (!bazarrIndex) return send(res, 400, { error: 'Index not built yet. POST /api/bazarr/sync first.' });
+      const body = await readBody(req);
+      const ids = new Set((body.itemIds || []));
+      const out = [];
+      for (const it of (state.result?.items || [])) {
+        if (!ids.has(it.id)) continue;
+        const m = bazarr.matchItem(bazarrIndex, it);
+        out.push({ id: it.id, title: it.title, matched: m.matched, kind: m.kind || null, episodeId: m.episodeId ?? null, movieId: m.movieId ?? null, reason: m.reason || null });
+      }
+      return send(res, 200, { matches: out, matched: out.filter((o) => o.matched).length, total: out.length });
+    }
+
+    if (p === '/api/bazarr/download' && req.method === 'POST') {
+      // { itemIds: [...], all?: bool } -> push English sub downloads to Bazarr for matched items
+      if (!bazarrIndex) return send(res, 400, { error: 'Index not built yet. POST /api/bazarr/sync first.' });
+      const body = await readBody(req);
+      const all = !!body.all;
+      const ids = new Set(body.itemIds || []);
+      const items = (state.result?.items || []).filter((it) => {
+        const missingEng = (it.requiredLanguages || []).includes('eng') && !(it.presentLanguages || []).includes('eng');
+        if (all) return missingEng;
+        return ids.has(it.id) && missingEng;
+      });
+      const results = [];
+      for (const it of items) {
+        const m = bazarr.matchItem(bazarrIndex, it);
+        if (!m.matched) { results.push({ id: it.id, title: it.title, ok: false, message: m.reason }); continue; }
+        try {
+          const r = await bazarr.download(m);
+          results.push({ id: it.id, title: it.title, ok: r.ok, kind: m.kind, episodeId: m.episodeId ?? null, movieId: m.movieId ?? null, status: r.status, message: r.ok ? 'queued in Bazarr (English)' : `Bazarr returned ${r.status}` });
+        } catch (err) {
+          results.push({ id: it.id, title: it.title, ok: false, message: err.message });
+        }
+      }
+      state.lastDownloadResults = results;
+      state.lastDownloadAt = new Date().toISOString();
+      if (db && state.lastScanId) { try { dbStore.recordDownloads(db, state.lastScanId, results.map((r) => ({ id: r.id, ok: r.ok, command: r.kind ? `bazarr:${r.kind}:${r.episodeId ?? r.movieId}` : 'bazarr', message: r.message }))); } catch {} }
+      return send(res, 200, { ok: results.every((r) => r.ok), sent: results.filter((r) => r.ok).length, results });
     }
 
     if (p === '/api/scan' && req.method === 'POST') {
