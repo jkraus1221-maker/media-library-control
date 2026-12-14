@@ -554,6 +554,32 @@ function pollScanProgress() {
         logEl.innerHTML = st.log.map(line => `<div>${line}</div>`).join('');
         logEl.scrollTop = logEl.scrollHeight;
       }
+      
+      // Update TV resync status panel if visible
+      const tvPanel = $('#tv-resync-status');
+      if (tvPanel && tvPanel.style.display !== 'none') {
+        const tvFill = $('#tv-resync-progress');
+        const tvText = $('#tv-resync-text');
+        const tvLog = $('#tv-resync-log');
+        
+        if (st.progress) {
+          const match = st.progress.message.match(/(\d+)\/(\d+)/);
+          if (match) {
+            const current = parseInt(match[1]);
+            const total = parseInt(match[2]);
+            const pct = (current / total) * 100;
+            tvFill.style.width = pct + '%';
+            tvText.textContent = `Searching for missing subtitles… ${current} / ${total} (${pct.toFixed(1)}%)`;
+          } else {
+            tvText.textContent = st.progress.message;
+          }
+        }
+        
+        if (tvLog && st.log && st.log.length > 0) {
+          tvLog.innerHTML = st.log.map(line => `<div>${line}</div>`).join('');
+          tvLog.scrollTop = tvLog.scrollHeight;
+        }
+      }
     } catch (err) {
       console.error('Progress poll error:', err);
     }
@@ -673,6 +699,17 @@ async function rescanMovies() {
 }
 
 async function rescanTv() {
+  // Show the TV resync status panel
+  const statusPanel = $('#tv-resync-status');
+  const progressBar = $('#tv-resync-progress');
+  const statusText = $('#tv-resync-text');
+  const statusLog = $('#tv-resync-log');
+  
+  statusPanel.style.display = 'block';
+  progressBar.style.width = '0%';
+  statusText.textContent = 'Scanning TV…';
+  statusLog.textContent = '';
+  
   $('#rescan-tv').disabled = true;
   $('#rescan-tv').textContent = 'Scanning TV…';
   try {
@@ -682,6 +719,10 @@ async function rescanTv() {
   } finally {
     $('#rescan-tv').disabled = false;
     $('#rescan-tv').textContent = 'Resync TV';
+    // Hide the status panel after completion
+    setTimeout(() => {
+      statusPanel.style.display = 'none';
+    }, 3000);
   }
 }
 
