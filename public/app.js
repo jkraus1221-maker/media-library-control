@@ -125,11 +125,6 @@ function renderShowGroup(showName, episodes, st) {
       
       return `
         <tr class="episode-row ${statusClass}" data-id="${item.id}">
-          <td class="episode-cell">
-            <label class="row-checkbox">
-              <input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}>
-            </label>
-          </td>
           <td class="episode-cell episode-num">S${season}E${ep}</td>
           <td class="episode-cell episode-status">${statusText}</td>
           <td class="episode-cell episode-title" title="${esc(item.title)}">${esc(item.title)}</td>
@@ -147,9 +142,6 @@ function renderShowGroup(showName, episodes, st) {
     seasonHtml += `
       <div class="season-group" data-season="${seasonNum}">
         <div class="season-header" data-season="${seasonNum}">
-          <label class="season-checkbox">
-            <input type="checkbox" class="season-select" data-season="${seasonNum}" data-show="${esc(showName)}">
-          </label>
           <span class="season-toggle">▶</span>
           <b class="season-name">Season ${seasonNum}</b>
           <span class="season-stats">
@@ -162,7 +154,6 @@ function renderShowGroup(showName, episodes, st) {
           <table class="episode-table">
             <thead>
               <tr>
-                <th></th>
                 <th>Ep</th>
                 <th>Status</th>
                 <th>Title</th>
@@ -171,7 +162,7 @@ function renderShowGroup(showName, episodes, st) {
             </thead>
             <tbody>
               ${rows}
-              ${moreCount > 0 ? `<tr><td colspan="5" class="muted">+ ${moreCount} more episodes</td></tr>` : ''}
+              ${moreCount > 0 ? `<tr><td colspan="4" class="muted">+ ${moreCount} more episodes</td></tr>` : ''}
             </tbody>
           </table>
         </div>
@@ -181,9 +172,6 @@ function renderShowGroup(showName, episodes, st) {
   return `
     <div class="show-group">
       <div class="show-header" data-show="${esc(showName)}">
-        <label class="show-checkbox">
-          <input type="checkbox" class="show-select" data-show="${esc(showName)}" ${episodes.every(e => st.selected.has(e.id)) ? 'checked' : ''}>
-        </label>
         <span class="show-toggle">▶</span>
         <b class="show-name">${esc(showName)}</b>
         <span class="show-stats">
@@ -260,7 +248,6 @@ function renderList(tab) {
   if (tab === 'tv') {
     container.querySelectorAll('.show-header').forEach((header) => {
       header.addEventListener('click', (e) => {
-        if (e.target.type === 'checkbox' || e.target.closest('label')) return;
         const seasonList = header.nextElementSibling;
         const toggle = header.querySelector('.show-toggle');
         if (seasonList.style.display === 'none') {
@@ -276,7 +263,6 @@ function renderList(tab) {
     // Wire season toggles
     container.querySelectorAll('.season-header').forEach((header) => {
       header.addEventListener('click', (e) => {
-        if (e.target.type === 'checkbox' || e.target.closest('label')) return;
         const episodeList = header.nextElementSibling;
         const toggle = header.querySelector('.season-toggle');
         if (episodeList.style.display === 'none') {
@@ -286,38 +272,6 @@ function renderList(tab) {
           episodeList.style.display = 'none';
           toggle.textContent = '▶';
         }
-      });
-    });
-    
-    container.querySelectorAll('.show-select').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const show = cb.dataset.show;
-        const episodes = st.groupedByShow[show] || [];
-        if (cb.checked) episodes.forEach(e => st.selected.add(e.id));
-        else episodes.forEach(e => st.selected.delete(e.id));
-        renderList('tv');
-      });
-    });
-    
-    // Wire season select checkboxes
-    container.querySelectorAll('.season-select').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const season = parseInt(cb.dataset.season);
-        const show = cb.dataset.show;
-        const episodes = (st.groupedByShow[show] || []).filter(e => e.season === season);
-        if (cb.checked) episodes.forEach(e => st.selected.add(e.id));
-        else episodes.forEach(e => st.selected.delete(e.id));
-        renderList('tv');
-      });
-    });
-    
-    container.querySelectorAll('.row-checkbox input').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        if (cb.checked) st.selected.add(cb.dataset.id); 
-        else st.selected.delete(cb.dataset.id);
-        const row = cb.closest('tr');
-        if (cb.checked) row.classList.add('selected');
-        else row.classList.remove('selected');
       });
     });
   }
