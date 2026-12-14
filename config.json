@@ -1,0 +1,92 @@
+{
+  "requiredLanguages": [
+    "eng",
+    "spa"
+  ],
+  "optionalLanguages": [
+    "fre",
+    "ger",
+    "ita",
+    "por"
+  ],
+  "libraries": [
+    {
+      "name": "Movies",
+      "type": "movie",
+      "path": "/mnt/kraushouse/Plex/Movies",
+      "requiredLanguages": [
+        "eng",
+        "spa"
+      ],
+      "optionalLanguages": [
+        "fre",
+        "ger",
+        "ita",
+        "por"
+      ]
+    },
+    {
+      "name": "TV",
+      "type": "show",
+      "path": "/mnt/kraushouse/Plex/TV",
+      "requiredLanguages": [
+        "eng",
+        "spa"
+      ],
+      "optionalLanguages": [
+        "fre",
+        "ger",
+        "ita",
+        "por"
+      ],
+      "probeEmbedded": false
+    }
+  ],
+  "ignoreDirs": [
+    ".git",
+    "@eadir",
+    "#recycle",
+    ".streams",
+    ".thumbnails",
+    "extras",
+    "samples"
+  ],
+  "maxDepth": 12,
+  "probeEmbedded": true,
+  "ffprobeBin": "ffprobe",
+  "probeConcurrency": 8,
+  "probeCache": "data/probe-cache.json",
+  "database": "data/subtitles.db",
+  "keepScans": 30,
+  "reportsDir": "reports",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 4311
+  },
+  "downloader": {
+    "command": "",
+    "dryRun": true
+  },
+  "arr": {
+    "enabled": true,
+    "sonarr": {
+      "url": "http://10.10.1.165:8083"
+    },
+    "radarr": {
+      "url": "http://10.10.1.165:8082"
+    },
+    "sabnzbd": {
+      "url": "http://10.10.1.165:8084"
+    },
+    "rootMappings": [
+      {
+        "root": "/mnt/kraushouse/Plex/Movies",
+        "app": "radarr"
+      },
+      {
+        "root": "/mnt/kraushouse/Plex/TV",
+        "app": "sonarr"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "plex-subtitle-coverage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scan Plex media folders, find movies/episodes missing required subtitle languages, and export a list for a subtitle downloader.",
+  "type": "commonjs",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "scan": "node src/cli.js",
+    "serve": "node server.js",
+    "download": "node src/cli.js --download"
+  }
+}

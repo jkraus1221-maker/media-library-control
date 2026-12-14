@@ -1,0 +1,468 @@
+'use strict';
+
+/* ---------- state ---------- */
+const state = {
+  summary: null,
+  warnings: [],
+  scanning: false,
+  languages: {},
+  tab: 'dashboard',
+  lists: {
+    movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
+    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
+  },
+};
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const langName = (code) => (state.languages[code] && state.languages[code].name) || code;
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  state.tab = name;
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
+  try { localStorage.setItem('mlc-tab', name); } catch (e) { /* ignore */ }
+  if (name === 'movies' || name === 'tv') loadList(name);
+}
+
+/* ---------- summary ---------- */
+function renderSummary() {
+  const s = state.summary;
+  const box = $('#summary');
+  if (!s) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
+  const cards = [];
+  cards.push(`
+    <div class="card big">
+      <div class="k">Overall coverage</div>
+      <div class="v">${s.coveragePct}%</div>
+      <div class="meter"><span style="width:${s.coveragePct}%"></span></div>
+      <div class="sub">${s.ok} covered · ${s.partial} partial · ${s.missing} none · ${s.total} items</div>
+    </div>`);
+  for (const lib of s.libraries) {
+    const langs = Object.entries(lib.byLanguage)
+      .map(([code, t]) => `<li>${esc(langName(code))}: <b>${t.present}</b> have / <b class="${t.missing ? 'bad' : 'good'}">${t.missing}</b> missing</li>`)
+      .join('');
+    cards.push(`
+      <div class="card">
+        <div class="k">${esc(lib.name)} <span class="tag">${esc(lib.type)}</span></div>
+        <div class="v">${lib.coveragePct}%</div>
+        <div class="meter"><span style="width:${lib.coveragePct}%"></span></div>
+        <div class="sub">${lib.ok}/${lib.total} items · requires ${lib.requiredLanguages.map((c) => esc(langName(c))).join(', ')}</div>
+        <ul class="langs">${langs}</ul>
+      </div>`);
+  }
+  box.innerHTML = cards.join('');
+}
+
+/* ---------- item lists (movies / tv) ---------- */
+function prefix(tab) { return tab === 'movies' ? 'movies' : 'tv'; }
+
+function statusBadge(status) {
+  const label = status === 'ok' ? 'covered' : status === 'partial' ? 'partial' : 'missing';
+  return `<span class="badge ${status}">${label}</span>`;
+}
+
+function optionalLine(item) {
+  const extra = item.subtitles
+    .filter((s) => s.code && !item.requiredLanguages.includes(s.code))
+    .map((s) => s.code);
+  const uniq = [...new Set(extra)];
+  if (!uniq.length) return '';
+  return `<div class="muted small">also has: ${uniq.map((c) => esc(langName(c))).join(', ')}</div>`;
+}
+
+function renderList(tab) {
+  const p = prefix(tab);
+  const st = state.lists[tab];
+  const tbody = $(`#${p}-table tbody`);
+
+  if (!st.items.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</td></tr>`;
+  } else {
+    tbody.innerHTML = st.items.map((item) => `
+      <tr class="row ${item.status}">
+        <td><input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}></td>
+        <td>${statusBadge(item.status)}</td>
+        <td class="title">
+          ${esc(item.displayTitle)}
+          ${item.year ? `<span class="muted">(${item.year})</span>` : ''}
+          ${item.hasUntaggedSubtitles ? '<span class="tag warn" title="A subtitle file with no language tag was found">untagged subs</span>' : ''}
+        </td>
+        <td class="bad">${item.missingLanguages.map((c) => esc(langName(c))).join(', ') || '<span class="good">—</span>'}</td>
+        <td>${item.presentLanguages.map((c) => esc(langName(c))).join(', ') || '<span class="muted">none</span>'}
+            ${optionalLine(item)}</td>
+        <td class="path" title="${esc(item.path)}">${esc(item.relPath)}</td>
+        <td>${item.status !== 'ok' ? `<button class="mini arr-add" data-id="${item.id}">Add to *arr</button>` : ''}</td>
+      </tr>`).join('');
+  }
+
+  tbody.querySelectorAll('input[type=checkbox]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) st.selected.add(cb.dataset.id); else st.selected.delete(cb.dataset.id);
+    });
+  });
+  tbody.querySelectorAll('button.arr-add').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.textContent = '…';
+      await addToArr(btn.dataset.id);
+      btn.disabled = false; btn.textContent = 'Add to *arr';
+    });
+  });
+
+  const from = st.total ? st.offset + 1 : 0;
+  const to = st.offset + st.items.length;
+  $(`#${p}-meta`).textContent = `${st.total} item(s) match the filters`;
+  $(`#${p}-page-info`).textContent = st.total ? `showing ${from}–${to} of ${st.total}` : 'nothing to show';
+}
+
+async function loadList(tab) {
+  const p = prefix(tab);
+  const st = state.lists[tab];
+  const params = new URLSearchParams({
+    q: $(`#${p}-q`).value,
+    status: $(`#${p}-status`).value,
+    lang: $(`#${p}-lang`).value,
+    sort: $(`#${p}-sort`).value,
+    libraryType: tab === 'movies' ? 'movie' : 'show',
+    offset: String(st.offset),
+    limit: String(st.limit),
+  });
+  try {
+    const data = await api(`/api/items?${params}`);
+    st.items = data.items;
+    st.total = data.total;
+  } catch (err) {
+    st.items = [];
+    st.total = 0;
+    $(`#${p}-meta`).textContent = `could not load items: ${err.message}`;
+  }
+  renderList(tab);
+}
+
+async function handoff(tab) {
+  const p = prefix(tab);
+  const st = state.lists[tab];
+  const ids = [...st.selected];
+  const box = $(`#${p}-handoff-out`);
+  box.classList.remove('hidden');
+  box.innerHTML = '<p class="muted">Running…</p>';
+  try {
+    const out = await api('/api/download', { method: 'POST', body: JSON.stringify({ ids: ids.length ? ids : undefined }) });
+    renderHandoff(out, box);
+  } catch (err) {
+    box.innerHTML = `<p class="bad">Downloader failed: ${esc(err.message)}</p>`;
+  }
+}
+
+function renderHandoff(out, box) {
+  box.classList.remove('hidden');
+  const rows = (out.results || []).slice(0, 30).map((r) => `
+    <li class="${r.ran ? (r.ok ? 'good' : 'bad') : ''}">
+      <b>${esc(r.title)}</b> → ${esc(r.planned || r.message || '')}
+      ${r.ran ? (r.ok ? '<span class="tag good">ran</span>' : `<span class="tag bad">exit ${esc(r.exitCode)}</span>`) : '<span class="tag">planned</span>'}
+    </li>`).join('');
+  box.innerHTML = `<h3>Downloader handoff</h3>
+    <p class="muted">${out.configured ? (out.dryRun ? 'Dry run — nothing was executed.' : 'Commands were executed.') : 'No downloader command configured. Use missing.json with your subtitle tool.'}</p>
+    <ul>${rows}</ul>`;
+}
+
+function fillLanguageSelects(summary) {
+  state.languages = summary ? summary.languages : {};
+  ['#movies-lang', '#tv-lang'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    const current = el.value || 'all';
+    el.innerHTML = '<option value="all">Any missing language</option>'
+      + Object.entries(state.languages).map(([code, t]) => `<option value="${code}">Missing ${esc(t.name)}</option>`).join('');
+    el.value = [...el.options].some((o) => o.value === current) ? current : 'all';
+  });
+}
+
+/* ---------- libraries / warnings / history ---------- */
+function renderLibraries(libraries) {
+  const box = $('#lib-list');
+  if (!box) return;
+  if (!libraries || !libraries.length) { box.textContent = 'No folders connected yet.'; return; }
+  box.innerHTML = libraries.map((l) => `
+    <div class="librow">
+      <b>${esc(l.name)}</b> <span class="tag">${esc(l.type)}</span>
+      <span class="mono">${esc(l.path)}</span>
+      <span class="muted">requires ${l.requiredLanguages.map((c) => esc(langName(c))).join(', ')}${l.probeEmbedded === false ? ' · sidecar files only' : ''}</span>
+      <button class="mini" data-path="${esc(l.path)}">remove</button>
+    </div>`).join('');
+  box.querySelectorAll('button.mini').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await api('/api/libraries/remove', { method: 'POST', body: JSON.stringify({ path: btn.dataset.path, save: $('#new-save').checked }) });
+      await loadState();
+      loadList('movies'); loadList('tv');
+    });
+  });
+}
+
+async function addLibrary() {
+  const pathValue = $('#new-path').value.trim();
+  const out = $('#add-lib-out');
+  if (!pathValue) {
+    out.classList.remove('hidden');
+    out.innerHTML = '<p class="bad">Enter a folder path first.</p>';
+    return;
+  }
+  $('#add-lib').disabled = true;
+  $('#add-lib').textContent = 'Scanning…';
+  out.classList.remove('hidden');
+  out.innerHTML = '<p class="muted">Scanning this folder… large libraries can take a minute while subtitle tracks are read.</p>';
+  try {
+    const body = {
+      path: pathValue,
+      name: $('#new-name').value.trim() || undefined,
+      type: $('#new-type').value,
+      languages: $('#new-langs').value.split(',').map((s) => s.trim()).filter(Boolean),
+      probeEmbedded: !$('#new-noprobe').checked,
+      save: $('#new-save').checked,
+    };
+    const res = await api('/api/libraries', { method: 'POST', body: JSON.stringify(body) });
+    if (res.error) {
+      out.innerHTML = `<p class="bad">Could not add folder: ${esc(res.error)}</p>`;
+      return;
+    }
+    out.innerHTML = `<p class="good">Added ${esc(res.added.name)} (${res.added.path}) · ${
+      res.summary ? `${res.summary.ok}/${res.summary.total} covered (${res.summary.coveragePct}%)` : 'no items found'
+    }${res.saved ? ' · saved to config.json' : ' · not saved (tick "keep in config.json" to persist)'}</p>`;
+    $('#new-path').value = '';
+    await loadState();
+    loadList('movies'); loadList('tv');
+  } finally {
+    $('#add-lib').disabled = false;
+    $('#add-lib').textContent = 'Scan this folder';
+  }
+}
+
+function renderWarnings() {
+  $('#warnings').innerHTML = state.warnings.length
+    ? state.warnings.map((w) => `<li>${esc(w)}</li>`).join('')
+    : '<li class="muted">none</li>';
+}
+
+async function loadHistory() {
+  let h;
+  try { h = await api('/api/history?limit=12'); } catch (err) { return; }
+  const meta = $('#history-meta');
+  const body = $('#history tbody');
+  if (!h.available) {
+    meta.textContent = 'History is off — set "database" in config.json to store scans in SQLite.';
+    body.innerHTML = '';
+    return;
+  }
+  meta.textContent = `${h.database.scans} stored scan(s), ${h.database.items} item rows in ${h.database.file} (${(h.database.sizeBytes / 1024 / 1024).toFixed(0)} KB)`
+    + (h.trend && h.trend.deltaPct !== null
+      ? ` · coverage ${h.trend.previous.coverage_pct}% → ${h.trend.latest.coverage_pct}% (${h.trend.deltaPct > 0 ? '+' : ''}${h.trend.deltaPct} pts)`
+      : '');
+  body.innerHTML = (h.scans || []).map((s) => `
+    <tr>
+      <td class="mono">#${s.id}</td>
+      <td>${esc(new Date(s.started_at).toLocaleString())}</td>
+      <td><b>${s.coverage_pct}%</b></td>
+      <td>${s.ok}</td><td>${s.partial}</td><td>${s.missing}</td><td>${s.total}</td>
+      <td class="muted">${(s.duration_ms / 1000).toFixed(1)}s</td>
+    </tr>`).join('') || '<tr><td colspan="8" class="muted">No scans stored yet</td></tr>';
+  const langs = h.missingByLanguage || [];
+  $('#history-langs').textContent = langs.length
+    ? `Still missing in the newest scan: ${langs.map((l) => `${l.name || l.code} ${l.missing}`).join(' · ')}`
+    : '';
+}
+
+async function loadState() {
+  const data = await api('/api/state');
+  state.summary = data.summary;
+  state.warnings = data.warnings || [];
+  state.scanning = data.scanning;
+  fillLanguageSelects(data.summary);
+  renderLibraries(data.libraries);
+  renderSummary();
+  renderWarnings();
+  $('#scan-meta').textContent = data.lastScanAt
+    ? `last scan ${new Date(data.lastScanAt).toLocaleString()} (${(data.lastScanMs / 1000).toFixed(1)}s)${data.scanning && data.progress ? ` · ${data.progress.message}` : data.scanning ? ' · scanning…' : ''}`
+    : 'no scan yet';
+  if (data.errors && data.errors.length) state.warnings = [...data.errors, ...state.warnings];
+  loadHistory();
+}
+
+/* ---------- *arr ---------- */
+async function renderArrStatus() {
+  const box = $('#arr-status');
+  try {
+    const s = await api('/api/arr/status');
+    if (!s.enabled) { box.textContent = '*arr integration is disabled in config.json'; return; }
+    box.innerHTML = Object.entries(s.apps).map(([app, st]) =>
+      `<span class="tag ${st.ok ? 'good' : 'bad'}">${esc(app)}</span> ${st.ok ? 'up' : esc(st.error || 'status ' + st.status)}`
+    ).join(' · ');
+  } catch (err) {
+    box.textContent = `could not reach *arr apps: ${err.message}`;
+  }
+}
+
+async function arrLookup() {
+  const app = $('#arr-lookup-app').value;
+  const term = $('#arr-lookup-term').value.trim();
+  const out = $('#arr-lookup-out');
+  out.classList.remove('hidden');
+  if (!term) { out.innerHTML = '<p class="bad">Type a title to search.</p>'; return; }
+  out.innerHTML = '<p class="muted">Searching…</p>';
+  try {
+    const data = await api(`/api/arr/lookup?app=${encodeURIComponent(app)}&term=${encodeURIComponent(term)}`);
+    if (data.enabled === false) { out.innerHTML = '<p class="bad">*arr integration is disabled.</p>'; return; }
+    if (!data.results.length) { out.innerHTML = `<p class="muted">No ${esc(app)} results for "${esc(term)}".</p>`; return; }
+    out.innerHTML = `<h3>${esc(app)} results</h3><ul>` + data.results.map((r) => `
+      <li>
+        <b>${esc(r.title)}</b> ${r.year ? `<span class="muted">(${r.year})</span>` : ''}
+        <button class="mini primary" data-app="${esc(app)}" data-title="${esc(r.title)}" data-year="${r.year || ''}" data-tmdb="${r.tmdbId || ''}" data-tvdb="${r.tvdbId || ''}">Add</button>
+      </li>`).join('') + '</ul>';
+    out.querySelectorAll('button.mini').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Adding…';
+        try {
+          const res = await api('/api/arr/add', {
+            method: 'POST',
+            body: JSON.stringify({
+              app: btn.dataset.app,
+              title: btn.dataset.title,
+              year: btn.dataset.year ? Number(btn.dataset.year) : null,
+              tmdbId: btn.dataset.tmdb ? Number(btn.dataset.tmdb) : null,
+              tvdbId: btn.dataset.tvdb ? Number(btn.dataset.tvdb) : null,
+            }),
+          });
+          if (res.error) { out.insertAdjacentHTML('beforeend', `<p class="bad">Add failed: ${esc(res.error)} ${res.detail ? esc(res.detail) : ''}</p>`); btn.disabled = false; btn.textContent = 'Add'; return; }
+          btn.textContent = 'Added ✓';
+          out.insertAdjacentHTML('beforeend', `<p class="good">Added "<b>${esc(btn.dataset.title)}</b>" to ${esc(btn.dataset.app)}.</p>`);
+        } catch (err) {
+          out.insertAdjacentHTML('beforeend', `<p class="bad">Add failed: ${esc(err.message)}</p>`);
+          btn.disabled = false; btn.textContent = 'Add';
+        }
+      });
+    });
+  } catch (err) {
+    out.innerHTML = `<p class="bad">Lookup failed: ${esc(err.message)}</p>`;
+  }
+}
+
+async function arrQueue() {
+  const app = $('#arr-queue-app').value;
+  const out = $('#arr-queue-out');
+  out.classList.remove('hidden');
+  out.innerHTML = '<p class="muted">Loading queue…</p>';
+  try {
+    const data = await api(`/api/arr/queue?app=${encodeURIComponent(app)}`);
+    if (data.enabled === false) { out.innerHTML = '<p class="bad">*arr integration is disabled.</p>'; return; }
+    if (data.error) { out.innerHTML = `<p class="bad">${esc(data.error)}</p>`; return; }
+    let rows = [];
+    if (app === 'sabnzbd') {
+      const q = data.queue || {};
+      const slots = q.slots || [];
+      rows = slots.map((s) => `<tr><td>${esc(s.filename || s.name)}</td><td>${esc(s.status)}</td><td>${s.percentage}%</td><td>${esc(s.size || '')}</td></tr>`).join('');
+      out.innerHTML = `<h3>SABnzbd queue — ${esc(q.status || '')}</h3><p class="muted">Speed ${esc(q.speed || '')} · ${esc(q.noofslots || 0)} item(s) · ${esc(q.sizeleft || '')} left</p>
+        <table><thead><tr><th>Name</th><th>Status</th><th>%</th><th>Size</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">empty</td></tr>'}</tbody></table>`;
+    } else {
+      const recs = data.records || [];
+      rows = recs.map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${r.sizeleft ? esc(r.sizeleft) : ''}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('');
+      out.innerHTML = `<h3>${esc(app)} queue — ${data.totalRecords || 0} item(s)</h3>
+        <table><thead><tr><th>Title</th><th>Status</th><th>Left</th><th>%</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">empty</td></tr>'}</tbody></table>`;
+    }
+  } catch (err) {
+    out.innerHTML = `<p class="bad">Queue failed: ${esc(err.message)}</p>`;
+  }
+}
+
+async function addToArr(itemId) {
+  try {
+    const res = await api('/api/arr/lookup-add', { method: 'POST', body: JSON.stringify({ id: itemId }) });
+    if (res.enabled === false) return alert('*arr integration is disabled.');
+    if (!res.matched) return alert(`No *arr match: ${res.reason}`);
+    if (res.added) return alert(`Added "${res.record.title}" to ${res.app}.`);
+    return alert(`${res.app} matched "${res.record.title}" but the add returned ${res.status}. ${res.detail || res.error || ''}`);
+  } catch (err) {
+    alert(`Add failed: ${err.message}`);
+  }
+}
+
+/* ---------- rescan ---------- */
+async function rescan() {
+  $('#rescan').disabled = true;
+  $('#rescan').textContent = 'Scanning…';
+  try {
+    await api('/api/scan', { method: 'POST' });
+    await loadState();
+    loadList('movies'); loadList('tv');
+  } finally {
+    $('#rescan').disabled = false;
+    $('#rescan').textContent = 'Rescan';
+  }
+}
+
+/* ---------- wiring ---------- */
+function wireList(tab) {
+  const p = prefix(tab);
+  const st = state.lists[tab];
+  [`#${p}-q`, `#${p}-status`, `#${p}-lang`, `#${p}-sort`].forEach((sel) => {
+    const el = $(sel);
+    el.addEventListener('change', () => { st.offset = 0; loadList(tab); });
+    if (el.type === 'search') el.addEventListener('input', () => { st.offset = 0; loadList(tab); });
+  });
+  $(`#${p}-selectAll`).addEventListener('change', (e) => {
+    if (e.target.checked) st.items.forEach((i) => st.selected.add(i.id));
+    else st.items.forEach((i) => st.selected.delete(i.id));
+    renderList(tab);
+  });
+  $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
+  $(`#${p}-prev`).addEventListener('click', () => {
+    st.offset = Math.max(0, st.offset - st.limit);
+    loadList(tab);
+  });
+  $(`#${p}-next`).addEventListener('click', () => {
+    if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
+  });
+}
+
+function wire() {
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => showTab(btn.dataset.tab));
+  });
+
+  wireList('movies');
+  wireList('tv');
+
+  $('#rescan').addEventListener('click', rescan);
+  $('#add-lib').addEventListener('click', addLibrary);
+  $('#arr-lookup').addEventListener('click', arrLookup);
+  $('#arr-lookup-term').addEventListener('keydown', (e) => { if (e.key === 'Enter') arrLookup(); });
+  $('#arr-queue-refresh').addEventListener('click', arrQueue);
+  $('#arr-queue-app').addEventListener('change', arrQueue);
+}
+
+/* ---------- init ---------- */
+(async function init() {
+  wire();
+  try {
+    const cfg = await api('/api/config');
+    $('#config-info').textContent = `config: ${cfg.configPath} · downloader: ${cfg.downloader && cfg.downloader.command ? cfg.downloader.command + (cfg.downloader.dryRun ? ' (dry run)' : '') : 'not configured'}`;
+  } catch (err) {
+    $('#config-info').textContent = `config: unavailable (${err.message})`;
+  }
+  await loadState();
+  renderArrStatus();
+
+  let saved = 'dashboard';
+  try { saved = localStorage.getItem('mlc-tab') || 'dashboard'; } catch (e) { /* ignore */ }
+  showTab(['dashboard', 'movies', 'tv'].includes(saved) ? saved : 'dashboard');
+  if (state.tab === 'dashboard') {
+    loadList('movies');
+    loadList('tv');
+  }
+})();

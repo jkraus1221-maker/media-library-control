@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Library Control</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Media Library Control</h1>
+    <p id="scan-meta" class="muted">loading…</p>
+  </div>
+  <div class="actions">
+    <button id="rescan" class="primary">Rescan</button>
+    <a class="btn" href="/api/export/missing.csv">Download missing.csv</a>
+    <a class="btn" href="/api/export/missing.json">Download missing.json</a>
+    <a class="btn" href="/api/export/all.csv">Download all-items.csv</a>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+  <button class="tab-btn" data-tab="movies">Movies</button>
+  <button class="tab-btn" data-tab="tv">TV Shows</button>
+</nav>
+
+<!-- ============ DASHBOARD ============ -->
+<div class="tab-panel active" id="tab-dashboard">
+  <section class="cards" id="summary"></section>
+
+  <section class="panel" id="arr-panel">
+    <h2>*arr control</h2>
+    <div id="arr-status" class="muted small">checking Sonarr / Radarr / SABnzbd…</div>
+    <div class="filters">
+      <select id="arr-lookup-app">
+        <option value="radarr">Radarr (movies)</option>
+        <option value="sonarr">Sonarr (TV)</option>
+      </select>
+      <input id="arr-lookup-term" type="search" placeholder="Search title to add…">
+      <button id="arr-lookup">Search</button>
+      <select id="arr-queue-app">
+        <option value="sonarr">Sonarr queue</option>
+        <option value="radarr">Radarr queue</option>
+        <option value="sabnzbd">SABnzbd queue</option>
+      </select>
+      <button id="arr-queue-refresh">Refresh queue</button>
+    </div>
+    <div id="arr-lookup-out" class="handoff hidden"></div>
+    <div id="arr-queue-out" class="hidden"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Connect a folder</h2>
+    <div class="filters">
+      <input id="new-path" type="text" placeholder="/mnt/kraushouse/Plex/Movies" style="flex:2 1 340px">
+      <input id="new-name" type="text" placeholder="Library name (optional)" style="flex:1 1 180px">
+      <select id="new-type">
+        <option value="movie">Movies</option>
+        <option value="show">TV shows</option>
+      </select>
+      <input id="new-langs" type="text" placeholder="Required languages (eng, spa)" value="eng, spa" style="flex:1 1 200px">
+      <label class="check"><input type="checkbox" id="new-save"> keep in config.json</label>
+      <label class="check"><input type="checkbox" id="new-noprobe"> skip ffprobe (sidecar files only, much faster)</label>
+      <button id="add-lib" class="primary">Scan this folder</button>
+    </div>
+    <div id="lib-list" class="muted small"></div>
+    <div id="add-lib-out" class="handoff hidden"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Scan history</h2>
+    <div id="history-meta" class="muted small"></div>
+    <table id="history">
+      <thead>
+        <tr><th>Scan</th><th>When</th><th>Coverage</th><th>OK</th><th>Partial</th><th>Missing</th><th>Total</th><th>Time</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div id="history-langs" class="muted small"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Warnings</h2>
+    <ul id="warnings" class="muted"></ul>
+  </section>
+</div>
+
+<!-- ============ MOVIES ============ -->
+<div class="tab-panel" id="tab-movies">
+  <section class="panel">
+    <div class="filters">
+      <input id="movies-q" type="search" placeholder="Search title, path…">
+      <select id="movies-status">
+        <option value="all">All statuses</option>
+        <option value="missing" selected>Missing all subtitles</option>
+        <option value="partial">Partial coverage</option>
+        <option value="ok">Fully covered</option>
+      </select>
+      <select id="movies-lang"><option value="all">Any missing language</option></select>
+      <select id="movies-sort">
+        <option value="priority">Sort: problems first</option>
+        <option value="title">Sort: title</option>
+      </select>
+      <label class="check"><input type="checkbox" id="movies-selectAll"> select all shown</label>
+      <button id="movies-handoff" class="primary">Send selection to downloader</button>
+    </div>
+    <div id="movies-handoff-out" class="handoff hidden"></div>
+  </section>
+
+  <section class="panel">
+    <div id="movies-meta" class="muted"></div>
+    <table id="movies-table">
+      <thead>
+        <tr>
+          <th></th><th>Status</th><th>Item</th><th>Missing</th><th>Have</th><th>File</th><th></th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="pager">
+      <button id="movies-prev">Previous</button>
+      <span id="movies-page-info" class="muted"></span>
+      <button id="movies-next">Next</button>
+    </div>
+  </section>
+</div>
+
+<!-- ============ TV SHOWS ============ -->
+<div class="tab-panel" id="tab-tv">
+  <section class="panel">
+    <div class="filters">
+      <input id="tv-q" type="search" placeholder="Search show, episode, path…">
+      <select id="tv-status">
+        <option value="all">All statuses</option>
+        <option value="missing" selected>Missing all subtitles</option>
+        <option value="partial">Partial coverage</option>
+        <option value="ok">Fully covered</option>
+      </select>
+      <select id="tv-lang"><option value="all">Any missing language</option></select>
+      <select id="tv-sort">
+        <option value="priority">Sort: problems first</option>
+        <option value="title">Sort: title</option>
+      </select>
+      <label class="check"><input type="checkbox" id="tv-selectAll"> select all shown</label>
+      <button id="tv-handoff" class="primary">Send selection to downloader</button>
+    </div>
+    <div id="tv-handoff-out" class="handoff hidden"></div>
+  </section>
+
+  <section class="panel">
+    <div id="tv-meta" class="muted"></div>
+    <table id="tv-table">
+      <thead>
+        <tr>
+          <th></th><th>Status</th><th>Item</th><th>Missing</th><th>Have</th><th>File</th><th></th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="pager">
+      <button id="tv-prev">Previous</button>
+      <span id="tv-page-info" class="muted"></span>
+      <button id="tv-next">Next</button>
+    </div>
+  </section>
+</div>
+
+<footer id="config-info" class="muted"></footer>
+
+<script src="/app.js"></script>
+</body>
+</html>

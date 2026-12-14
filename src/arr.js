@@ -1,0 +1,126 @@
+'use strict';
+
+/**
+ * *arr stack integration (Sonarr / Radarr + SABnzbd).
+ *
+ * Config shape (lives in config.json under "arr"):
+ *   "arr": {
+ *     "enabled": true,
+ *     "sonarr": { "url": "http://10.10.1.165:8083" },
+ *     "radarr": { "url": "http://10.10.1.165:8082" },
+ *     "sabnzbd": { "url": "http://10.10.1.165:8084" }
+ *   }
+ *
+ * API keys are NEVER stored here — they are read from the environment
+ * (ARR_SONARR_KEY, ARR_RADARR_KEY, ARR_SABNZBD_KEY, the profile .env).
+ */
+
+const DEFAULTS = { sonarr: 'http://10.10.1.165:8083', radarr: 'http://10.10.1.165:8082', sabnzbd: 'http://10.10.1.165:8084' };
+
+// *arr root path -> which app owns it. Order matters: most specific first.
+const DEFAULT_MAPPINGS = [
+  { root: '/mnt/movies', app: 'radarr' },
+  { root: '/mnt/tv', app: 'sonarr' },
+];
+
+function arrCfg(cfg) {
+  const a = (cfg && cfg.arr) || {};
+  const enabled = a.enabled !== false;
+  const urls = {
+    sonarr: (a.sonarr && a.sonarr.url) || DEFAULTS.sonarr,
+    radarr: (a.radarr && a.radarr.url) || DEFAULTS.radarr,
+    sabnzbd: (a.sabnzbd && a.sabnzbd.url) || DEFAULTS.sabnzbd,
+  };
+  const rootMappings = Array.isArray(a.rootMappings) && a.rootMappings.length ? a.rootMappings : DEFAULT_MAPPINGS;
+  return { enabled, urls, rootMappings };
+}
+
+function keyFor(app) {
+  const name = { sonarr: 'ARR_SONARR_KEY', radarr: 'ARR_RADARR_KEY', sabnzbd: 'ARR_SABNZBD_KEY' }[app];
+  return process.env[name] || '';
+}
+
+let arrUrls = { ...DEFAULTS };
+let rootMappings = DEFAULT_MAPPINGS;
+
+function init(cfg) {
+  const c = arrCfg(cfg);
+  arrUrls = c.urls;
+  rootMappings = c.rootMappings;
+  return c;
+}
+
+async function arrFetch(app, path, opts = {}) {
+  const key = keyFor(app);
+  const url = `${arrUrls[app]}${path}`;
+  const headers = { ...(opts.headers || {}) };
+  const method = opts.method || 'GET';
+  if (app === 'sabnzbd') {
+    const sep = path.includes('?') ? '&' : '?';
+    const full = url + sep + 'output=json&apikey=' + encodeURIComponent(key);
+    return fetch(full, { method, headers, body: opts.body });
+  }
+  headers['X-Api-Key'] = key;
+  if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  return fetch(url, { method, headers, body: opts.body });
+}
+
+/** Map a library item's on-disk path to the *arr app that owns it. */
+function ownerApp(cfg, item) {
+  let best = null;
+  for (const m of rootMappings) {
+    if (!m || !m.root) continue;
+    if (item.path && item.path.startsWith(m.root)) {
+      if (!best || m.root.length > best.root.length) best = m;
+    }
+  }
+  return best ? best.app : null;
+}
+
+async function systemStatus(app) {
+  try {
+    const res = await arrFetch(app, app === 'sabnzbd' ? '/api?mode=version' : '/api/v3/system/status');
+    return { app, ok: res.ok, status: res.status };
+  } catch (err) {
+    return { app, ok: false, error: err.message };
+  }
+}
+
+async function queue(app) {
+  const p = app === 'sabnzbd' ? '/api?mode=queue' : '/api/v3/queue?pageSize=50';
+  const res = await arrFetch(app, p);
+  if (!res.ok) throw new Error(`${app} queue returned ${res.status}`);
+  return res.json();
+}
+
+async function lookup(app, term) {
+  const res = await arrFetch(app, `/api/v3/movie/lookup?term=${encodeURIComponent(term)}`);
+  if (!res.ok) throw new Error(`${app} lookup returned ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Match a library item against Sonarr/Radarr via title/year lookup.
+ * Returns { matched, app?, record?, reason? }.
+ */
+async function findArrRecord(cfg, item) {
+  const app = ownerApp(cfg, item);
+  if (!app) return { matched: false, reason: `No *arr root mapping covers ${item.path}` };
+  const title = item.show || item.title || '';
+  const year = item.year || null;
+  try {
+    const results = await lookup(app, title);
+    const list = Array.isArray(results) ? results : (results && results.records) || [];
+    if (!list.length) return { matched: false, reason: `No ${app} record found for "${title}"` };
+    let pick = list[0];
+    if (year) {
+      const exact = list.find((r) => String(r.year) === String(year));
+      if (exact) pick = exact;
+    }
+    return { matched: true, app, record: { id: pick.id, title: pick.title, year: pick.year || null, tmdbId: pick.tmdbId || null, path: pick.path || null } };
+  } catch (err) {
+    return { matched: false, reason: `${app} lookup failed: ${err.message}` };
+  }
+}
+
+module.exports = { init, ownerApp, systemStatus, queue, lookup, findArrRecord, arrFetch, keyFor, arrCfg };

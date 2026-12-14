@@ -1,0 +1,193 @@
+# Media Library Control — project status
+
+_Last updated: 2026-12-14 (session: bobby / Hermes)_
+
+This started life as a Plex subtitle-coverage scanner. It is now a LAN control plane for
+the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
+and SABnzbd from the same UI.
+
+- **Location:** `/home/chuck/.hermes/profiles/bobby/cache/scratch`
+- **Served at:** `http://10.10.1.170:4311` (binds `0.0.0.0:4311` — exposed on the LAN)
+- **Runtime:** Node v26.9.0, no npm dependencies (`node:sqlite` + built-ins only)
+- **Status:** running and verified against the live \*arr stack and real media
+
+---
+
+## 1. What the UI does today
+
+Three tabs, choice remembered in `localStorage`.
+
+### Dashboard (control centre)
+- Overall coverage card: 1.3% of 32,399 items; 432 covered / 5,036 partial / 26,931 none.
+- Per-library cards with a coverage meter and per-language have/missing counts.
+- **\*arr control panel**
+  - live up/down status — currently `sonarr up · radarr up · sabnzbd up`
+  - title search against Radarr or Sonarr (10 results max) with an **Add** button per result
+  - download queue viewer for Sonarr / Radarr / SABnzbd (on demand, "Refresh queue")
+- **Connect a folder** — add + scan a library; optional "keep in config.json" and
+  "skip ffprobe (sidecar files only)" switches; per-library **remove**.
+- **Scan history** — stored scans from SQLite, coverage trend vs previous scan, still-missing
+  per language in the newest scan.
+- **Warnings** list.
+
+### Movies tab
+- Independent filters: search, status, missing-language, sort.
+- Table: checkbox, coverage badge, title+year, missing langs, present langs (with
+  "also has:" line for optional languages), file path, **Add to \*arr** button on every
+  non-covered row.
+- "select all shown" + **Send selection to downloader**, own pager.
+- 1,684 movie items.
+
+### TV Shows tab
+- Same layout, Sonarr as the owning app for per-row adds.
+- 30,715 episode items; 26,674 currently "missing all subtitles".
+
+Header (all tabs): Rescan, and CSV/JSON exports (`missing.csv`, `missing.json`,
+`all-items.csv`).
+
+---
+
+## 2. Files
+
+```
+config.json          libraries, arr block, server/db/downloader settings (no secrets)
+server.js     418 L  HTTP server + routes
+src/scan.js   551 L  library walk, subtitle discovery, ffprobe, classification
+src/db.js     282 L  SQLite (node:sqlite), saveScan/queryItems/history/trend
+src/probe.js  149 L  ffprobe wrapper + probe cache
+src/export.js  84 L  CSV/JSON writers + writeReports
+src/download.js 121 L downloader handoff (command exec, dry-run aware)
+src/languages.js 138 L ISO language codes -> names
+src/cli.js    197 L  headless CLI (--no-db, --history, --prune)
+src/arr.js    125 L  Sonarr/Radarr/SABnzbd client  ← NEW this session
+public/index.html 173 L | public/app.js 467 L | public/style.css 215 L ← REWRITTEN this session
+data/subtitles.db ~71 MB (5 scans, 34,083 item rows, WAL mode)
+data/probe-cache.json ~1.4 MB
+```
+
+`src/arr.js` header documents the `config.json` → `arr` contract. **API keys are never stored
+in config.json** — they are read from the environment (`ARR_SONARR_KEY`, `ARR_RADARR_KEY`,
+`ARR_SABNZBD_KEY`) because config.json is served by the app.
+
+---
+
+## 3. HTTP API
+
+Existing: `GET /api/config`, `GET /api/state`, `GET /api/items`, `GET|POST /api/libraries`,
+`POST /api/libraries/remove`, `POST /api/scan`, `GET /api/item/<id>`, `POST /api/download`,
+`POST /api/reports`, `GET /api/export/{missing.csv,missing.json,all.csv}`,
+`GET /api/history`, `GET /api/history/items`, `GET /api/history/scan`.
+
+Added this session:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/arr/status` | per-app up/down probe |
+| `GET /api/arr/queue?app=sonarr\|radarr\|sabnzbd` | download queue (502 on upstream error) |
+| `GET /api/arr/lookup?app=&term=` | title search, 10 results, mapped to `{title,year,tmdbId,tvdbId,path}` |
+| `GET /api/arr/item/<id>` | match one scanned item to its \*arr record (404 if not found) |
+| `POST /api/arr/add` | add a lookup result to Radarr/Sonarr (monitored, searches on add) |
+| `POST /api/arr/lookup-add` | one-shot: scanned item → match in owning app → add it |
+
+`GET /api/items` gained **`libraryType=movie\|show`** this session (see issue 6.1).
+
+---
+
+## 4. config.json shape
+
+```jsonc
+{
+  "libraries": [
+    { "name": "Movies", "type": "movie", "path": "/mnt/kraushouse/Plex/Movies",
+      "requiredLanguages": ["eng","spa"], "optionalLanguages": ["fre","ger","ita","por"] },
+    { "name": "TV", "type": "show", "path": "/mnt/kraushouse/Plex/TV",
+      "requiredLanguages": ["eng","spa"], "optionalLanguages": [...], "probeEmbedded": false }
+  ],
+  "probeEmbedded": true, "probeConcurrency": 8, "probeCache": "data/probe-cache.json",
+  "database": "data/subtitles.db", "keepScans": 30,
+  "server": { "host": "0.0.0.0", "port": 4311 },
+  "downloader": { "command": "", "dryRun": true },
+  "arr": {
+    "enabled": true,
+    "sonarr":  { "url": "http://10.10.1.165:8083" },
+    "radarr":  { "url": "http://10.10.1.165:8082" },
+    "sabnzbd": { "url": "http://10.10.1.165:8084" },
+    "rootMappings": [
+      { "root": "/mnt/kraushouse/Plex/Movies", "app": "radarr" },
+      { "root": "/mnt/kraushouse/Plex/TV",     "app": "sonarr" }
+    ]
+  }
+}
+```
+
+Paths here are the **NAS paths this host sees**. The \*arr apps (CT 101) see the same
+storage as `/mnt/movies` and `/mnt/tv`; `rootMappings` maps this host's roots onto the
+owning app, and item→record matching is by title+year through the app's own lookup API.
+
+---
+
+## 5. How to run
+
+```bash
+cd /home/chuck/.hermes/profiles/bobby/cache/scratch
+set -a && . /home/chuck/.hermes/profiles/bobby/.env && set +a   # ARR_*_KEY required
+node server.js
+```
+
+If the keys are not exported, `/api/arr/*` returns upstream 401s and the status row shows
+the apps as down. `SUBTITLES_CONFIG` overrides the config path. A rescan runs automatically
+on startup.
+
+Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the session).
+
+---
+
+## 6. Known issues, worked around or open
+
+1. **Episode classification is unreliable (worked around).** 1,840 files in the TV library
+   (`Dragon.Ball.032...`, `Archer Conan 2015 01 20 ...`) don't match the episode-name
+   pattern and are typed `movie`. Tabs therefore filter on **library type**, not item type.
+   The underlying classifier in `src/scan.js` is unfixed; anything that filters on
+   `item.type` will still miscount TV content.
+2. **TV coverage shows 0% and is misleading.** The TV library has `probeEmbedded: false`
+   (sidecar `.srt` files only) to keep the scan at ~13 s. Embedded subtitle tracks in the
+   MKVs are not counted. Enabling it means ~30,700 ffprobe reads over CIFS, roughly
+   45–60 min as a background job — **not started, waiting on a decision**.
+3. **Overall percentage dropped 25.7% → 1.3%** when TV was added. That is arithmetic, not
+   regression: the denominator went from 1,684 to 32,399 items.
+4. **`server.log` is stale** — it still shows `/mnt/romnas/Plex/Movies` from an old run.
+   Logs currently go to the process's stdout, not this file.
+5. **`reportsDir: "reports"` does not exist** — `POST /api/reports` would fail until the
+   directory is created.
+6. **Downloader handoff is inert** — `downloader.command` is empty and `dryRun` is true, so
+   "Send selection to downloader" only reports what it *would* do.
+7. **SABnzbd auth differs** from the other two: `apikey` query parameter vs `X-Api-Key`
+   header. Handled inside `arrFetch()`.
+8. **No git repo here.** Changes are unversioned; treat this directory as the only copy.
+   (The JFK-desktop copy of the project was to be deleted per earlier instruction — not done.)
+
+---
+
+## 7. Verified this session (real output, not claims)
+
+- `GET /api/arr/status` → `sonarr up · radarr up · sabnzbd up`.
+- Radarr lookup for "Dune" rendered 10 results in the browser with Add buttons.
+- Sonarr queue rendered 60 items; Radarr and SABnzbd queues respond.
+- Item match: `8 Mile (2002)` → `{app: radarr, record: {id: 8, title: "8 Mile", year: 2002, tmdbId: 65}}`.
+- Movies scan: 1,684 videos, 432 covered, 995 partial, 257 none (25.7%), ~191 s with ffprobe.
+- TV scan: 30,715 videos, 4,076 subtitle files, 13.3 s (sidecar-only).
+- Tab partition after the `libraryType` fix: 1,684 movies / 30,715 TV, no overlap, sums to 32,399.
+- `node --check` passes on `server.js`, `src/arr.js`, `public/app.js`.
+- All three tabs exercised in the live browser via the preview pane.
+
+---
+
+## 8. Obvious next steps
+
+1. Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
+2. Give the TV tab a show-level rollup (per-series coverage) instead of 30k episode rows.
+3. Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual
+   search on an already-added title.
+4. Fix `classify` in `src/scan.js` so item type is trustworthy (item 6.1).
+5. Create `reports/`, and point `server.log` at a real log file (items 6.4–6.5).
+6. Put the directory under git.
