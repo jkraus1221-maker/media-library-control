@@ -500,9 +500,12 @@ async function loadState() {
   renderLibraries(data.libraries);
   renderSummary();
   renderWarnings();
-  $('#scan-meta').textContent = data.lastScanAt
-    ? `last scan ${new Date(data.lastScanAt).toLocaleString()} (${(data.lastScanMs / 1000).toFixed(1)}s)${data.scanning && data.progress ? ` · ${data.progress.message}` : data.scanning ? ' · scanning…' : ''}`
-    : 'no scan yet';
+  const scanMeta = $('#scan-meta');
+  if (scanMeta) {
+    scanMeta.textContent = data.lastScanAt
+      ? `last scan ${new Date(data.lastScanAt).toLocaleString()} (${(data.lastScanMs / 1000).toFixed(1)}s)${data.scanning && data.progress ? ` · ${data.progress.message}` : data.scanning ? ' · scanning…' : ''}`
+      : 'no scan yet';
+  }
   if (data.errors && data.errors.length) state.warnings = [...data.errors, ...state.warnings];
   loadHistory();
   
