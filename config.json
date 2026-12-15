@@ -62,5 +62,30 @@
   "schedule": {
     "enabled": true,
     "intervalHours": 6
+  },
+  "arr": {
+    "enabled": true,
+    "sonarr": {
+      "url": "http://10.10.1.165:8083"
+    },
+    "radarr": {
+      "url": "http://10.10.1.165:8082"
+    },
+    "sabnzbd": {
+      "url": "http://10.10.1.165:8084"
+    },
+    "bazarr": {
+      "url": "http://10.10.1.165:6767"
+    },
+    "rootMappings": [
+      {
+        "root": "/mnt/kraushouse/Plex/Movies",
+        "app": "radarr"
+      },
+      {
+        "root": "/mnt/kraushouse/Plex/TV",
+        "app": "sonarr"
+      }
+    ]
   }
 }
