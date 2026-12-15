@@ -1,6 +1,6 @@
 # Media Library Control — project status
 
-_Last updated: 2026-12-14T14:20Z (session: bobby / Hermes)_
+_Last updated: 2026-12-15T19:10Z (session: bobby / Hermes)_
 
 This started life as a Plex subtitle-coverage scanner. It is now a LAN control plane for
 the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
@@ -210,3 +210,53 @@ Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the ses
 ### Next steps
 - TV coverage is still low (14.7%) — Bazarr only knows about episodes it's tracking. Many TV shows may not be in Sonarr/Bazarr yet.
 - Consider adding a "Sync with Bazarr" button to manually trigger coverage refresh without full rescan.
+
+---
+
+## 10. Show status rollup + fuzzy matching (2026-12-15T19:10Z)
+
+**Completed:** Show-level TV rollup with fuzzy title matching and folder-basename lookup.
+
+### What was built
+1. **New endpoint `GET /api/shows/status`** — per-show rollup of episodes on disk (ok/partial/missing, coverage %, latest episode) merged with Sonarr's series record (episodeFileCount, totalEpisodeCount, missingVsSonarr).
+2. **UI panel** — "Show status" section at top of Find Shows tab with search, filter (all / missing / complete / not in Sonarr), and summary line.
+3. **Fuzzy title matching** — `normalizeTitle()` strips punctuation and years, so `Bluey 2018` matches `Bluey (2018)`, `Aaron Rodgers - Enigma` matches `Aaron Rodgers: Enigma`.
+4. **Folder-basename matching** — Sonarr series indexed by actual folder path from `series.path`, catching typos like `Batman The Animated Serires` (Sonarr also has the typo).
+5. **Scanner season-folder detection** — fixed `Archer Season 1`, `Futurama S08`, `Breaking.Bad.S01-S05`, Gotham's bare `S01.BluRay` folders to roll up under the correct show name instead of becoming fake shows like "S01".
+
+### Results
+- **327 shows** rolled up from TV library
+- **175 complete** (no missing episodes) · **152 with missing episodes**
+- **29,432 episodes** on disk · **7,107 missing** (vs Sonarr's expectations)
+- **113 shows** tracked in Sonarr but not on disk (listed separately)
+- **"not in Sonarr" dropped from 132 → 9** after fuzzy + folder matching
+
+### The remaining 9 "not in Sonarr" shows
+- **Total Drama** (4 folders: Action, All Stars, Revenge of the Island, World Tour) — Sonarr tracks as one series "Total Drama" at `/mnt/tv/Total Drama Island (2007)`
+- **Dragons - Race to the Edge** — Sonarr has "Dragons" (movie) but disk has the Netflix series
+- **Justice League Unlimited** — Sonarr has "Justice League" but not the spinoff
+- **Parks and Recreation 2009**, **Ms Rachel**, **Specials** — need investigation
+
+### Key insight
+This was **never a routing problem**. The files are all correctly on the NAS at `/mnt/kraushouse/Plex/TV/...`. Sonarr sees them at `/mnt/tv/...` (different mount point on CT 101, same underlying storage). **No renaming is needed** — Sonarr already has the files (Batman: 89, Breaking Bad: 62, House: 176, Tosh.0: 301).
+
+The "doubles" concern is valid but the fix isn't renaming — it's making sure Sonarr's path configuration matches the actual storage layout. Since Sonarr already has the episode files indexed, it's not downloading doubles.
+
+### Files changed
+- `server.js`: Added `normalizeTitle()`, fuzzy matching logic, folder-basename indexing, `/api/shows/status` endpoint
+- `src/arr.js`: Added `sonarrSeries()` helper
+- `src/scan.js`: Fixed `deriveShow()` to handle season-suffixed parent folders (`Archer Season 1`, `Breaking.Bad.S01-S05`)
+- `public/index.html`: Added "Show status" panel to Find Shows tab
+- `public/app.js`: Added `loadShowStatus()`, `renderShowStatus()`, filters, and summary rendering
+
+### Git commits
+- `efd3481` — Add show status rollup to Find Shows tab
+- `bef0f0a` — Fuzzy title matching + scanner season-folder fixes
+- `e46c329` — Ignore stray corrupted db file
+- `c9eb2ec` — Match Sonarr by folder basename, not just title
+
+### Next steps
+- Investigate the remaining 9 "not in Sonarr" shows (Total Drama structure mismatch, missing series in Sonarr)
+- Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain
+- Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title
+
