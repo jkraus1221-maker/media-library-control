@@ -335,7 +335,41 @@ TVDB-correct season numbering; Sonarr and Plex now see a single "Total Drama" sh
 - Total Drama Island 2023 (series 272) remains separate and correct.
 
 ### Next steps
-- Remaining "not in Sonarr" shows: Dragons - Race to the Edge, Justice League Unlimited, Ms Rachel, Specials.
+- Remaining "not in Sonarr" shows: Dragons - Race to the Edge, Justice League Unlimited, Specials.
+- Optionally grab the missing Action finale S02E27 via Sonarr search.
+- Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
+- Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
+
+---
+
+## 13. Ms Rachel fix (2026-12-15T23:55Z)
+
+**Completed:** "Ms. Rachel" now rolls up as inSonarr; "not in Sonarr" dropped 4 → 3.
+
+### What was wrong
+- Sonarr had the series (id 298, tvdb 433067 "Ms Rachel - Songs for Littles - Toddler
+  Learning Videos") but pointed at a **nonexistent** folder
+  (`/mnt/tv/Ms Rachel - Songs for Littles - Toddler Learning Videos`); the real files
+  live in `/mnt/kraushouse/Plex/TV/Ms. Rachel`.
+- The 4 files on disk are TVDB's **Netflix Order** S01E01-E04 (Jan 2025 compilations:
+  Learn to Talk / Baby Learning / Learn to Read / Hop Little Bunnies). Durations match
+  TVDB's Netflix Order page exactly (37/49/36/60 min).
+- The standalone 2025 "Ms. Rachel" series (tvdb 484561) was **removed from TVDB**, so it
+  cannot be added (Sonarr add-by-ID returns "series not found"; lookup never surfaces it).
+- Sonarr tracks **Aired Order** only, where S01E01-E04 are different 2019 YouTube videos.
+
+### Action taken
+1. `PUT /api/v3/series/298` — path → `/mnt/tv/Ms. Rachel`.
+2. `POST /api/v3/command` RescanSeries → 4 files imported, 100% of tracked slots.
+3. Kept series **unmonitored** deliberately: monitoring would spawn 29 phantom "missing"
+   episodes (Aired Order S01 has 33 different videos). Files still import on rescan.
+
+### Verified results
+- Sonarr series 298: 4/4 files, path correct.
+- App rollup after fresh scan: "Ms. Rachel" gone from "not in Sonarr" (now 3: Dragons -
+  Race to the Edge, Justice League Unlimited, Specials).
+- Trade-off: Sonarr displays the Aired Order titles for those 4 slots; Plex reads the
+  folder directly and matches the correct Netflix titles. Fully reversible via one API call.
 - Optionally grab the missing Action finale S02E27 via Sonarr search.
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
