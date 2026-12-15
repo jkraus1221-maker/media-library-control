@@ -370,6 +370,45 @@ TVDB-correct season numbering; Sonarr and Plex now see a single "Total Drama" sh
   Race to the Edge, Justice League Unlimited, Specials).
 - Trade-off: Sonarr displays the Aired Order titles for those 4 slots; Plex reads the
   folder directly and matches the correct Netflix titles. Fully reversible via one API call.
+
+---
+
+## 14. Justice League Unlimited merge (2026-12-16T00:10Z)
+
+**Completed:** "Justice League Unlimited" merged into "Justice League" as seasons 3-5;
+"not in Sonarr" dropped 3 -> 2 (only Dragons - Race to the Edge and Specials remain).
+
+### What was wrong
+- Sonarr tracks **Justice League** (id 117, tvdb 76320) as ONE series with 110 episodes:
+  S1-S2 = the 2001-04 series (52 eps), S3-S5 = **Justice League Unlimited** (39 eps),
+  plus 19 S0 specials. JLU is the continuation, not a separate show (lookup confirms
+  tvdb 76320 is the only Justice League series).
+- Sonarr had S1/S2 (52 files) but JLU lived in its own top-level folder with per-season
+  `S01/S02/S03` numbering, so its 39 episodes were invisible to Sonarr (S3/S4/S5 = 0 files).
+
+### Season map (verified: all 39 JLU titles match Sonarr S3/S4/S5 with a +2 offset)
+| Old folder | New location | Files |
+|---|---|---|
+| Justice League/Season 1 | unchanged (S1) | 26 |
+| Justice League/Season 2 | unchanged (S2) | 26 |
+| Justice League Unlimited/Season 1 | Justice League/Season 3 (S01->S03) | 13 |
+| Justice League Unlimited/Season 2 | Justice League/Season 4 (S02->S04) | 13 |
+| Justice League Unlimited/Season 3 | Justice League/Season 5 (S03->S05) | 13 |
+
+- Each video moved with its `-thumb.jpg` (78 files total). New naming:
+  `Justice League - S<nn>E<nn> - <title> Bluray-1080p.mkv`. JLU folder removed after move.
+- Same transaction-style script as the Total Drama merge (dry-run + collision checks).
+
+### Sonarr actions
+1. `PUT /api/v3/series/117` — enabled monitoring for seasons 3/4/5 (path already correct).
+2. `POST /api/v3/command` RescanSeries -> **91 files, 100%** of the 91 aired episodes.
+
+### Verified results
+- Sonarr per-season file counts: S1 26, S2 26, S3 13, S4 13, S5 13 (91 total).
+- **Zero** monitored episodes missing a file. (Sonarr's 110 total includes 19 unmonitored S0 specials.)
+- App rollup after fresh scan: "Justice League Unlimited" gone from "not in Sonarr" (now 2:
+  Dragons - Race to the Edge, Specials).
+- Note: this show has real .srt sidecars, so it also benefits the subtitle-coverage scan.
 - Optionally grab the missing Action finale S02E27 via Sonarr search.
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
