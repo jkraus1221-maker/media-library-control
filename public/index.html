@@ -155,9 +155,14 @@
 
     <section class="panel">
       <div id="movies-meta" class="muted"></div>
-      <div id="movies-table">
-        <!-- Movie groups rendered here by JS -->
-      </div>
+      <table id="movies-table">
+        <thead>
+          <tr>
+            <th>Status</th><th>Item</th><th>Missing</th><th>Have</th><th>File</th><th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
       <div class="pager">
         <button id="movies-prev">Previous</button>
         <span id="movies-page-info" class="muted"></span>
