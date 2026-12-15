@@ -761,7 +761,8 @@ function wireList(tab) {
     else st.items.forEach((i) => st.selected.delete(i.id));
     renderList(tab);
   });
-  $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
+  // Handoff buttons removed - downloader functionality removed
+  // $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
   $(`#${p}-prev`).addEventListener('click', () => {
     if (tab === 'tv') {
       // Page by show count
