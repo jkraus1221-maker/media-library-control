@@ -508,11 +508,13 @@ async function loadState() {
   
   // Show/hide progress bar based on scan state
   const progressEl = $('#scan-progress');
-  if (data.scanning) {
-    progressEl.classList.remove('hidden');
-    pollScanProgress();
-  } else {
-    progressEl.classList.add('hidden');
+  if (progressEl) {
+    if (data.scanning) {
+      progressEl.classList.remove('hidden');
+      pollScanProgress();
+    } else {
+      progressEl.classList.add('hidden');
+    }
   }
   
   // Also hide the TV resync panel if not scanning
