@@ -9,7 +9,7 @@ const state = {
   languages: {},
   tab: 'dashboard',
   lists: {
-    movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100 },
+    movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 500, groupedByLibrary: {}, moviesPerPage: 500 },
     tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, groupedByShow: {}, showsPerPage: 500 },
   },
 };
@@ -157,6 +157,16 @@ function groupByShow(items) {
   return grouped;
 }
 
+function groupByLibrary(items) {
+  const grouped = {};
+  for (const item of items) {
+    const lib = item.library || 'Unknown Library';
+    if (!grouped[lib]) grouped[lib] = [];
+    grouped[lib].push(item);
+  }
+  return grouped;
+}
+
 function renderShowGroup(showName, episodes, st) {
   const okCount = episodes.filter(e => e.status === 'ok').length;
   const missingCount = episodes.filter(e => e.status === 'missing').length;
@@ -255,6 +265,67 @@ function renderShowGroup(showName, episodes, st) {
 }
 
 
+
+function renderMovieGroup(libName, movies, st) {
+  const okCount = movies.filter(m => m.status === 'ok').length;
+  const missingCount = movies.filter(m => m.status === 'missing').length;
+  const partialCount = movies.filter(m => m.status === 'partial').length;
+  const coveragePct = Math.round((okCount / movies.length) * 100);
+  
+  // Render movie rows (limit to 500 per library)
+  const rows = movies.slice(0, 500).map((item) => {
+    const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
+    const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
+    
+    return `
+      <tr class="movie-row ${statusClass}" data-id="${item.id}">
+        <td class="movie-cell movie-status">${statusText}</td>
+        <td class="movie-cell movie-title" title="${esc(item.displayTitle)}">
+          ${esc(item.displayTitle)}
+          ${item.year ? `<span class="muted"> (${item.year})</span>` : ''}
+          ${item.hasUntaggedSubtitles ? '<span class="tag warn" title="A subtitle file with no language tag was found">untagged subs</span>' : ''}
+        </td>
+        <td class="movie-cell movie-missing">${item.missingLanguages && item.missingLanguages.length > 0 ? item.missingLanguages.map((c) => esc(langName(c))).join(', ') : '<span class="good">—</span>'}</td>
+        <td class="movie-cell movie-have">${item.presentLanguages && item.presentLanguages.length > 0 ? item.presentLanguages.map((c) => esc(langName(c))).join(', ') : '<span class="muted">none</span>'}</td>
+        <td class="movie-cell movie-path" title="${esc(item.path)}">${esc(item.relPath)}</td>
+        <td>${item.status !== 'ok' ? `<button class="mini arr-add" data-id="${item.id}">Add to *arr</button>` : ''}</td>
+      </tr>`;
+  }).join('');
+  
+  const moreCount = movies.length - 500;
+  
+  return `
+    <div class="library-group">
+      <div class="library-header" data-library="${esc(libName)}">
+        <span class="library-toggle">▶</span>
+        <b class="library-name">${esc(libName)}</b>
+        <span class="library-stats">
+          ${movies.length} movie(s) · 
+          <span class="good">${okCount} covered</span>${partialCount > 0 ? ` · <span class="warn">${partialCount} partial</span>` : ''}${missingCount > 0 ? ` · <span class="bad">${missingCount} missing</span>` : ''} · 
+          <span class="coverage-badge ${coveragePct >= 80 ? 'high' : coveragePct >= 40 ? 'mid' : 'low'}">${coveragePct}%</span>
+        </span>
+      </div>
+      <div class="movie-list" style="display:none">
+        <table class="movie-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Title</th>
+              <th>Missing</th>
+              <th>Have</th>
+              <th>File</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+            ${moreCount > 0 ? `<tr><td colspan="6" class="muted">+ ${moreCount} more movies</td></tr>` : ''}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
 function renderList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
@@ -263,6 +334,24 @@ function renderList(tab) {
 
   if (!st.items.length) {
     container.innerHTML = `<p class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</p>`;
+  } else if (tab === 'movies') {
+    // Group by library
+    const grouped = groupByLibrary(st.items);
+    st.groupedByLibrary = grouped;
+
+    // Paginate by library count
+    const libNames = Object.keys(grouped).sort();
+    const moviesPerPage = st.moviesPerPage || 500;
+    const startIdx = st.offset;
+    const endIdx = startIdx + moviesPerPage;
+    const libsOnPage = libNames.slice(startIdx, endIdx);
+
+    container.innerHTML = libsOnPage.map((libName) =>
+      renderMovieGroup(libName, grouped[libName], st)
+    ).join('');
+
+    st.librariesOnPage = libsOnPage.length;
+    st.totalLibraries = libNames.length;
   } else if (tab === 'tv') {
     // Group by show
     const grouped = groupByShow(st.items);
@@ -306,6 +395,31 @@ function renderList(tab) {
     });
   });
 
+  // Wire library toggles for movies
+  if (tab === 'movies') {
+    container.querySelectorAll('.library-header').forEach((header) => {
+      header.addEventListener('click', (e) => {
+        const movieList = header.nextElementSibling;
+        const toggle = header.querySelector('.library-toggle');
+        if (movieList.style.display === 'none') {
+          movieList.style.display = 'block';
+          toggle.textContent = '▼';
+        } else {
+          movieList.style.display = 'none';
+          toggle.textContent = '▶';
+        }
+      });
+    });
+    // Wire the Add to *arr buttons inside movie groups
+    container.querySelectorAll('button.arr-add').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = '…';
+        await addToArr(btn.dataset.id);
+        btn.disabled = false; btn.textContent = 'Add to *arr';
+      });
+    });
+  }
+
   // Wire show toggles for TV
   if (tab === 'tv') {
     container.querySelectorAll('.show-header').forEach((header) => {
@@ -344,6 +458,11 @@ function renderList(tab) {
     $(`#${p}-meta`).textContent = `${st.showsOnPage || 0} show(s) on this page · ${st.totalShows || 0} total shows · ${st.total} total episodes`;
     const totalPages = st.totalShows ? Math.ceil(st.totalShows / (st.showsPerPage || 500)) : 0;
     $(`#${p}-page-info`).textContent = st.totalShows ? `Page ${Math.floor(st.offset / (st.showsPerPage || 500)) + 1} of ${totalPages} · showing ${from}–${to} of ${st.total} episodes` : 'nothing to show';
+  } else if (tab === 'movies') {
+    $(`#${p}-meta`).textContent = `${st.librariesOnPage || 0} librar(y/ies) on this page · ${st.totalLibraries || 0} total · ${st.total} total movies`;
+    const moviesPerPage = st.moviesPerPage || 500;
+    const totalPages = st.totalLibraries ? Math.ceil(st.totalLibraries / moviesPerPage) : 0;
+    $(`#${p}-page-info`).textContent = st.totalLibraries ? `Page ${Math.floor(st.offset / moviesPerPage) + 1} of ${totalPages} · showing ${from}–${to} of ${st.total} movies` : 'nothing to show';
   } else {
     $(`#${p}-meta`).textContent = `${st.items.length} item(s) on this page · ${st.total} total`;
     $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
@@ -354,15 +473,13 @@ async function loadList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
   
-  // For TV, we fetch all episodes in batches and paginate by show client-side
-  let limit = st.limit;
-  let offset = 0;
+  // For TV and Movies, we fetch all items in batches and paginate client-side by group
   let allItems = [];
   
-  if (tab === 'tv') {
+  if (tab === 'tv' || tab === 'movies') {
     // API caps at 2000 per request, so fetch in batches
     const batchSize = 2000;
-    const totalToFetch = st.total || 30000; // Assume ~30k if not known yet
+    const totalToFetch = st.total || (tab === 'tv' ? 30000 : 2000); // Assume ~30k TV, ~2k movies if not known yet
     let fetched = 0;
     
     while (fetched < totalToFetch) {
@@ -370,21 +487,26 @@ async function loadList(tab) {
         q: ($(`#${p}-q`) || {}).value || '',
         lang: ($(`#${p}-lang`) || {}).value || 'all',
         sort: ($(`#${p}-sort`) || {}).value || 'problems',
-        libraryType: 'show',
+        libraryType: tab === 'tv' ? 'show' : 'movie',
         offset: String(fetched),
         limit: String(batchSize),
       });
+      
+      // Add status filter for movies (TV doesn't have this)
+      if (tab === 'movies' && $(`#${p}-status`)) {
+        params.set('status', $(`#${p}-status`).value);
+      }
       
       try {
         const data = await api(`/api/items?${params}`);
         allItems = allItems.concat(data.items);
         fetched += data.items.length;
         
-        // If we got fewer than batchSize, we're done
-        if (data.items.length < batchSize) break;
-        
         // Update total if we got it
         if (data.total) st.total = data.total;
+        
+        // If we got fewer than batchSize, we're done
+        if (data.items.length < batchSize) break;
       } catch (err) {
         console.error('Failed to fetch batch:', err);
         break;
@@ -393,14 +515,15 @@ async function loadList(tab) {
     
     st.items = allItems;
   } else {
+    // Fallback for other tabs (shouldn't happen)
     const params = new URLSearchParams({
       q: $(`#${p}-q`).value,
-      status: $(`#${p}-status`).value,
+      status: $(`#${p}-status`) ? $(`#${p}-status`).value : '',
       lang: $(`#${p}-lang`).value,
       sort: $(`#${p}-sort`).value,
       libraryType: 'movie',
       offset: String(st.offset),
-      limit: String(limit),
+      limit: String(st.limit),
     });
     
     try {
@@ -639,6 +762,32 @@ function pollScanProgress() {
           tvLog.scrollTop = tvLog.scrollHeight;
         }
       }
+      
+      // Update Movies resync status panel if visible
+      const moviesPanel = $('#movies-resync-status');
+      if (moviesPanel && moviesPanel.style.display !== 'none') {
+        const moviesFill = $('#movies-resync-progress');
+        const moviesText = $('#movies-resync-text');
+        const moviesLog = $('#movies-resync-log');
+        
+        if (st.progress) {
+          const match = st.progress.message.match(/(\d+)\/(\d+)/);
+          if (match) {
+            const current = parseInt(match[1]);
+            const total = parseInt(match[2]);
+            const pct = (current / total) * 100;
+            moviesFill.style.width = pct + '%';
+            moviesText.textContent = `Searching for missing subtitles… ${current} / ${total} (${pct.toFixed(1)}%)`;
+          } else {
+            moviesText.textContent = st.progress.message;
+          }
+        }
+        
+        if (moviesLog && st.log && st.log.length > 0) {
+          moviesLog.innerHTML = st.log.map(line => `<div>${line}</div>`).join('');
+          moviesLog.scrollTop = moviesLog.scrollHeight;
+        }
+      }
     } catch (err) {
       console.error('Progress poll error:', err);
     }
@@ -746,6 +895,17 @@ async function addToArr(itemId) {
 
 /* ---------- rescan ---------- */
 async function rescanMovies() {
+  // Show the movies resync status panel
+  const statusPanel = $('#movies-resync-status');
+  const progressBar = $('#movies-resync-progress');
+  const statusText = $('#movies-resync-text');
+  const statusLog = $('#movies-resync-log');
+  
+  statusPanel.style.display = 'block';
+  progressBar.style.width = '0%';
+  statusText.textContent = 'Scanning Movies…';
+  statusLog.textContent = '';
+  
   $('#rescan-movies').disabled = true;
   $('#rescan-movies').textContent = 'Scanning Movies…';
   try {
@@ -754,13 +914,19 @@ async function rescanMovies() {
     loadList('movies');
     // Show Bazarr fetch result if any
     if (res.fetch && res.fetch.triggered > 0) {
-      alert(`Bazarr: triggered ${res.fetch.triggered} subtitle downloads for ${res.fetch.matched} matched movies.`);
+      statusText.textContent = `Bazarr: triggered ${res.fetch.triggered} subtitle downloads`;
+      statusLog.innerHTML = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched movies.</div>`;
     } else if (res.fetch && res.fetch.errors.length > 0) {
-      alert(`Bazarr errors: ${res.fetch.errors.slice(0, 3).join('; ')}`);
+      statusText.textContent = 'Scan complete';
+      statusLog.innerHTML = `<div class="bad">Bazarr errors: ${esc(res.fetch.errors.slice(0, 3).join('; '))}</div>`;
     }
   } finally {
     $('#rescan-movies').disabled = false;
     $('#rescan-movies').textContent = 'Resync Movies';
+    // Hide the status panel after completion
+    setTimeout(() => {
+      statusPanel.style.display = 'none';
+    }, 5000);
   }
 }
 
@@ -821,6 +987,8 @@ function wireList(tab) {
     prevBtn.addEventListener('click', () => {
       if (tab === 'tv') {
         st.offset = Math.max(0, st.offset - (st.showsPerPage || 500));
+      } else if (tab === 'movies') {
+        st.offset = Math.max(0, st.offset - (st.moviesPerPage || 500));
       } else {
         st.offset = Math.max(0, st.offset - st.limit);
       }
@@ -835,6 +1003,13 @@ function wireList(tab) {
         const totalPages = st.totalShows ? Math.ceil(st.totalShows / showsPerPage) : 0;
         if (st.offset / showsPerPage + 1 < totalPages) {
           st.offset += showsPerPage;
+          loadList(tab);
+        }
+      } else if (tab === 'movies') {
+        const moviesPerPage = st.moviesPerPage || 500;
+        const totalPages = st.totalLibraries ? Math.ceil(st.totalLibraries / moviesPerPage) : 0;
+        if (st.offset / moviesPerPage + 1 < totalPages) {
+          st.offset += moviesPerPage;
           loadList(tab);
         }
       } else {

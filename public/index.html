@@ -113,45 +113,70 @@
 
 <!-- ============ MOVIES ============ -->
 <div class="tab-panel" id="tab-movies">
-  <section class="panel">
-    <div class="filters">
-      <input id="movies-q" type="search" placeholder="Search title, path…">
-      <select id="movies-status">
-        <option value="all">All statuses</option>
-        <option value="missing" selected>Missing all subtitles</option>
-        <option value="partial">Partial coverage</option>
-        <option value="ok">Fully covered</option>
-      </select>
-      <select id="movies-lang"><option value="all">Any missing language</option></select>
-      <select id="movies-sort">
-        <option value="priority">Sort: problems first</option>
-        <option value="title">Sort: title</option>
-      </select>
-      <select id="movies-pagesize">
-        <option value="100">100 / page</option>
-        <option value="500" selected>500 / page</option>
-        <option value="1000">1000 / page</option>
-        <option value="5000">5000 / page</option>
-      </select>
-    </div>
-  </section>
+  <nav class="sub-tabs">
+    <button class="sub-tab-btn active" data-subtab="movies-subs">Subtitles</button>
+    <button class="sub-tab-btn" data-subtab="movies-find">Find Movies</button>
+  </nav>
 
-  <section class="panel">
-    <div id="movies-meta" class="muted"></div>
-    <table id="movies-table">
-      <thead>
-        <tr>
-          <th>Status</th><th>Item</th><th>Missing</th><th>Have</th><th>File</th><th></th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-    <div class="pager">
-      <button id="movies-prev">Previous</button>
-      <span id="movies-page-info" class="muted"></span>
-      <button id="movies-next">Next</button>
+  <!-- Sub-tab: Subtitles -->
+  <div class="sub-tab-panel active" id="movies-subs">
+    <div id="movies-resync-status" class="panel" style="display:none;">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <div class="progress-bar" style="flex:1;">
+          <div id="movies-resync-progress" class="progress-fill" style="width:0%"></div>
+        </div>
+        <span id="movies-resync-text" class="muted small">Searching for missing subtitles…</span>
+      </div>
+      <div id="movies-resync-log" class="scan-log" style="max-height:150px; overflow-y:auto; margin-top:8px;"></div>
     </div>
-  </section>
+    
+    <section class="panel">
+      <div class="filters">
+        <input id="movies-q" type="search" placeholder="Search title, path…">
+        <select id="movies-status">
+          <option value="all">All statuses</option>
+          <option value="missing" selected>Missing all subtitles</option>
+          <option value="partial">Partial coverage</option>
+          <option value="ok">Fully covered</option>
+        </select>
+        <select id="movies-lang"><option value="all">Any missing language</option></select>
+        <select id="movies-sort">
+          <option value="priority">Sort: problems first</option>
+          <option value="title">Sort: title</option>
+        </select>
+        <select id="movies-pagesize">
+          <option value="100">100 / page</option>
+          <option value="500" selected>500 / page</option>
+          <option value="1000">1000 / page</option>
+          <option value="5000">5000 / page</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div id="movies-meta" class="muted"></div>
+      <div id="movies-table">
+        <!-- Movie groups rendered here by JS -->
+      </div>
+      <div class="pager">
+        <button id="movies-prev">Previous</button>
+        <span id="movies-page-info" class="muted"></span>
+        <button id="movies-next">Next</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Sub-tab: Find Movies -->
+  <div class="sub-tab-panel" id="movies-find">
+    <section class="panel">
+      <h2>Search Radarr for movies</h2>
+      <div class="filters">
+        <input id="movies-arr-search" type="search" placeholder="Search for a movie…" style="flex:2 1 400px">
+        <button id="movies-arr-search-btn" class="primary">Search</button>
+      </div>
+      <div id="movies-arr-results" class="muted small"></div>
+    </section>
+  </div>
 </div>
 
 <!-- ============ TV SHOWS ============ -->

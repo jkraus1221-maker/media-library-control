@@ -587,3 +587,111 @@ footer { margin-top: 24px; font-size: 12px; }
   background: rgba(248, 81, 73, 0.2);
   color: var(--bad);
 }
+
+/* Movie grouping for Movies tab */
+.library-group { margin-bottom: 8px; }
+.library-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  cursor: pointer;
+  user-select: none;
+}
+.library-header:hover { background: rgba(79, 140, 255, 0.08); }
+.library-toggle {
+  display: inline-block;
+  width: 12px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.library-header b { font-size: 15px; }
+.library-stats {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.library-name { flex: 1; }
+
+/* Movie list (replaces flat table) */
+.movie-list {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.movie-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.movie-table th {
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+  background: #1a1a1a;
+}
+
+.movie-row {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s;
+}
+
+.movie-row:hover {
+  background: rgba(79, 140, 255, 0.06);
+}
+
+.movie-row.status-ok { background: rgba(63, 185, 80, 0.03); }
+.movie-row.status-partial { background: rgba(255, 193, 7, 0.03); }
+.movie-row.status-missing { background: rgba(248, 81, 73, 0.03); }
+
+.movie-cell {
+  padding: 8px 12px;
+  vertical-align: middle;
+}
+
+.movie-cell.movie-status {
+  font-size: 16px;
+  text-align: center;
+  width: 30px;
+}
+
+.movie-row.status-ok .movie-status { color: var(--good); }
+.movie-row.status-partial .movie-status { color: var(--warn); }
+.movie-row.status-missing .movie-status { color: var(--bad); }
+
+.movie-cell.movie-title {
+  max-width: 400px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.movie-cell.movie-missing {
+  font-size: 12px;
+  color: var(--bad);
+}
+
+.movie-cell.movie-have {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.movie-cell.movie-path {
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
