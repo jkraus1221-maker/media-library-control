@@ -831,9 +831,15 @@ function wire() {
   wire();
   try {
     const cfg = await api('/api/config');
-    $('#config-info').textContent = `config: ${cfg.configPath} · downloader: ${cfg.downloader && cfg.downloader.command ? cfg.downloader.command + (cfg.downloader.dryRun ? ' (dry run)' : '') : 'not configured'}`;
+    const configInfo = $('#config-info');
+    if (configInfo) {
+      configInfo.textContent = `config: ${cfg.configPath} · downloader: ${cfg.downloader && cfg.downloader.command ? cfg.downloader.command + (cfg.downloader.dryRun ? ' (dry run)' : '') : 'not configured'}`;
+    }
   } catch (err) {
-    $('#config-info').textContent = `config: unavailable (${err.message})`;
+    const configInfo = $('#config-info');
+    if (configInfo) {
+      configInfo.textContent = `config: unavailable (${err.message})`;
+    }
   }
   await loadState();
   renderArrStatus();
