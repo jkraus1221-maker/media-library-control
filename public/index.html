@@ -272,6 +272,12 @@
     <section class="panel">
       <div class="filters">
         <input id="tv-q" type="search" placeholder="Search show, episode, path…">
+        <select id="tv-status">
+          <option value="all">All statuses</option>
+          <option value="missing" selected>Missing all subtitles</option>
+          <option value="partial">Partial coverage</option>
+          <option value="ok">Fully covered</option>
+        </select>
         <select id="tv-lang"><option value="all">Any missing language</option></select>
         <select id="tv-sort">
           <option value="priority">Sort: problems first</option>
@@ -288,9 +294,14 @@
 
     <section class="panel">
       <div id="tv-meta" class="muted"></div>
-      <div id="tv-table">
-        <!-- Show groups rendered here by JS -->
-      </div>
+      <table id="tv-table">
+        <thead>
+          <tr>
+            <th>Status</th><th>Episode</th><th>Missing</th><th>Have</th><th>File</th><th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
       <div class="pager">
         <button id="tv-prev">Previous</button>
         <span id="tv-page-info" class="muted"></span>

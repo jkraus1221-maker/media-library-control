@@ -12,7 +12,7 @@ const state = {
   tab: 'dashboard',
   lists: {
     movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 500 },
-    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, groupedByShow: {}, showsPerPage: 500 },
+    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500 },
   },
 };
 
@@ -449,115 +449,6 @@ function optionalLine(item) {
 }
 
 
-function groupByShow(items) {
-  const grouped = {};
-  for (const item of items) {
-    const show = item.show || 'Unknown Show';
-    if (!grouped[show]) grouped[show] = [];
-    grouped[show].push(item);
-  }
-  return grouped;
-}
-
-function renderShowGroup(showName, episodes, st) {
-  const okCount = episodes.filter(e => e.status === 'ok').length;
-  const missingCount = episodes.filter(e => e.status === 'missing').length;
-  const coveragePct = Math.round((okCount / episodes.length) * 100);
-  
-  // Group episodes by season
-  const bySeason = {};
-  episodes.forEach(ep => {
-    const season = ep.season || 0;
-    if (!bySeason[season]) bySeason[season] = [];
-    bySeason[season].push(ep);
-  });
-  
-  // Sort seasons numerically
-  const seasonNums = Object.keys(bySeason).map(Number).sort((a, b) => a - b);
-  
-  // Render each season
-  let seasonHtml = '';
-  seasonNums.forEach(seasonNum => {
-    const seasonEps = bySeason[seasonNum];
-    const seasonOk = seasonEps.filter(e => e.status === 'ok').length;
-    const seasonMissing = seasonEps.filter(e => e.status === 'missing').length;
-    const seasonPct = Math.round((seasonOk / seasonEps.length) * 100);
-    
-    // Sort episodes by episode number
-    const sortedEps = seasonEps.sort((a, b) => (a.episode || 0) - (b.episode || 0));
-    
-    // Render episode rows (limit to 100 per season)
-    const rows = sortedEps.slice(0, 100).map((item) => {
-      const season = String(item.season).padStart(2, '0');
-      const ep = String(item.episode).padStart(2, '0');
-      const statusClass = item.status === 'ok' ? 'status-ok' : item.status === 'partial' ? 'status-partial' : 'status-missing';
-      const statusText = item.status === 'ok' ? '✓' : item.status === 'partial' ? '◐' : '✗';
-      
-      return `
-        <tr class="episode-row ${statusClass}" data-id="${item.id}">
-          <td class="episode-cell episode-num">S${season}E${ep}</td>
-          <td class="episode-cell episode-status">${statusText}</td>
-          <td class="episode-cell episode-title" title="${esc(item.title)}">${esc(item.title)}</td>
-          <td class="episode-cell episode-subs">
-            ${item.subtitles && item.subtitles.length > 0 ? 
-              `${item.subtitles.length} subtitle(s)` : 
-              '<span class="muted">none</span>'}
-          </td>
-          ${item.hasUntaggedSubtitles ? '<td class="episode-cell"><span class="tag warn">untagged</span></td>' : ''}
-        </tr>`;
-    }).join('');
-    
-    const moreCount = sortedEps.length - 100;
-    
-    seasonHtml += `
-      <div class="season-group" data-season="${seasonNum}">
-        <div class="season-header" data-season="${seasonNum}">
-          <span class="season-toggle">▶</span>
-          <b class="season-name">Season ${seasonNum}</b>
-          <span class="season-stats">
-            ${seasonEps.length} episode(s) · 
-            <span class="good">${seasonOk} covered</span>${seasonMissing > 0 ? ` · <span class="bad">${seasonMissing} missing</span>` : ''} · 
-            <span class="coverage-badge ${seasonPct >= 80 ? 'high' : seasonPct >= 40 ? 'mid' : 'low'}">${seasonPct}%</span>
-          </span>
-        </div>
-        <div class="episode-list" style="display:none">
-          <table class="episode-table">
-            <thead>
-              <tr>
-                <th>Ep</th>
-                <th>Status</th>
-                <th>Title</th>
-                <th>Subs</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows}
-              ${moreCount > 0 ? `<tr><td colspan="4" class="muted">+ ${moreCount} more episodes</td></tr>` : ''}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  });
-  
-  return `
-    <div class="show-group">
-      <div class="show-header" data-show="${esc(showName)}">
-        <span class="show-toggle">▶</span>
-        <b class="show-name">${esc(showName)}</b>
-        <span class="show-stats">
-          ${episodes.length} episode(s) · 
-          <span class="good">${okCount} covered</span>${missingCount > 0 ? ` · <span class="bad">${missingCount} missing</span>` : ''} · 
-          <span class="coverage-badge ${coveragePct >= 80 ? 'high' : coveragePct >= 40 ? 'mid' : 'low'}">${coveragePct}%</span>
-        </span>
-      </div>
-      <div class="season-list" style="display:none">
-        ${seasonHtml}
-      </div>
-    </div>`;
-}
-
-
-
 function renderList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
@@ -566,26 +457,8 @@ function renderList(tab) {
 
   if (!st.items.length) {
     container.innerHTML = `<p class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</p>`;
-  } else if (tab === 'tv') {
-    // Group by show
-    const grouped = groupByShow(st.items);
-    st.groupedByShow = grouped;
-    
-    // Paginate by show count (500 shows per page)
-    const showNames = Object.keys(grouped).sort();
-    const showsPerPage = st.showsPerPage || 500;
-    const startIdx = st.offset;
-    const endIdx = startIdx + showsPerPage;
-    const showsOnPage = showNames.slice(startIdx, endIdx);
-    
-    container.innerHTML = showsOnPage.map((showName) => 
-      renderShowGroup(showName, grouped[showName], st)
-    ).join('');
-    
-    st.showsOnPage = showsOnPage.length;
-    st.totalShows = showNames.length;
   } else {
-    // Movies: render into tbody
+    // Flat table for both movies and TV
     const tbody = container.querySelector('tbody');
     if (tbody) {
       tbody.innerHTML = st.items.map((item) => `
@@ -613,109 +486,37 @@ function renderList(tab) {
     });
   });
 
-  // Wire show toggles for TV
-  if (tab === 'tv') {
-    container.querySelectorAll('.show-header').forEach((header) => {
-      header.addEventListener('click', (e) => {
-        const seasonList = header.nextElementSibling;
-        const toggle = header.querySelector('.show-toggle');
-        if (seasonList.style.display === 'none') {
-          seasonList.style.display = 'block';
-          toggle.textContent = '▼';
-        } else {
-          seasonList.style.display = 'none';
-          toggle.textContent = '▶';
-        }
-      });
-    });
-    
-    // Wire season toggles
-    container.querySelectorAll('.season-header').forEach((header) => {
-      header.addEventListener('click', (e) => {
-        const episodeList = header.nextElementSibling;
-        const toggle = header.querySelector('.season-toggle');
-        if (episodeList.style.display === 'none') {
-          episodeList.style.display = 'block';
-          toggle.textContent = '▼';
-        } else {
-          episodeList.style.display = 'none';
-          toggle.textContent = '▶';
-        }
-      });
-    });
-  }
-
   const from = st.total ? st.offset + 1 : 0;
   const to = st.offset + st.items.length;
-  if (tab === 'tv') {
-    $(`#${p}-meta`).textContent = `${st.showsOnPage || 0} show(s) on this page · ${st.totalShows || 0} total shows · ${st.total} total episodes`;
-    const totalPages = st.totalShows ? Math.ceil(st.totalShows / (st.showsPerPage || 500)) : 0;
-    $(`#${p}-page-info`).textContent = st.totalShows ? `Page ${Math.floor(st.offset / (st.showsPerPage || 500)) + 1} of ${totalPages} · showing ${from}–${to} of ${st.total} episodes` : 'nothing to show';
-  } else {
-    $(`#${p}-meta`).textContent = `${st.items.length} item(s) on this page · ${st.total} total`;
-    $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
-  }
+  $(`#${p}-meta`).textContent = `${st.items.length} item(s) on this page · ${st.total} total`;
+  $(`#${p}-page-info`).textContent = st.total ? `Page ${Math.floor(st.offset / st.limit) + 1} of ${Math.ceil(st.total / st.limit)} · showing ${from}–${to} of ${st.total}` : 'nothing to show';
 }
 
 async function loadList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
   
-  if (tab === 'tv') {
-    // TV: fetch all episodes in batches and paginate client-side by show
-    let allItems = [];
-    const batchSize = 2000;
-    const totalToFetch = st.total || 30000;
-    let fetched = 0;
-    
-    while (fetched < totalToFetch) {
-      const params = new URLSearchParams({
-        q: ($(`#${p}-q`) || {}).value || '',
-        lang: ($(`#${p}-lang`) || {}).value || 'all',
-        sort: ($(`#${p}-sort`) || {}).value || 'problems',
-        libraryType: 'show',
-        offset: String(fetched),
-        limit: String(batchSize),
-      });
-      
-      try {
-        const data = await api(`/api/items?${params}`);
-        allItems = allItems.concat(data.items);
-        fetched += data.items.length;
-        
-        if (data.total) st.total = data.total;
-        
-        if (data.items.length < batchSize) break;
-      } catch (err) {
-        console.error('Failed to fetch batch:', err);
-        break;
-      }
-    }
-    
-    st.items = allItems;
-  } else {
-    // Movies: simple offset/limit pagination
-    const params = new URLSearchParams({
-      q: $(`#${p}-q`).value,
-      status: $(`#${p}-status`).value,
-      lang: $(`#${p}-lang`).value,
-      sort: $(`#${p}-sort`).value,
-      libraryType: 'movie',
-      offset: String(st.offset),
-      limit: String(st.limit),
-    });
-    
-    try {
-      const data = await api(`/api/items?${params}`);
-      st.items = data.items;
-      st.total = data.total;
-    } catch (err) {
-      st.items = [];
-      st.total = 0;
-      $(`#${p}-meta`).textContent = `could not load items: ${err.message}`;
-    }
+  // Both movies and TV: simple offset/limit pagination
+  const params = new URLSearchParams({
+    q: $(`#${p}-q`).value,
+    lang: ($(`#${p}-lang`) || {}).value || 'all',
+    sort: ($(`#${p}-sort`) || {}).value || 'problems',
+    libraryType: tab === 'tv' ? 'show' : 'movie',
+    offset: String(st.offset),
+    limit: String(st.limit),
+  });
+  if ($(`#${p}-status`)) params.set('status', $(`#${p}-status`).value);
+
+  try {
+    const data = await api(`/api/items?${params}`);
+    st.items = data.items;
+    st.total = data.total;
+  } catch (err) {
+    st.items = [];
+    st.total = 0;
+    $(`#${p}-meta`).textContent = `could not load items: ${err.message}`;
   }
-  
+
   renderList(tab);
 }
 
@@ -1180,9 +981,7 @@ async function rescanTv() {
 function wireList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
-  const filterSelectors = tab === 'tv' 
-    ? [`#${p}-q`, `#${p}-lang`, `#${p}-sort`]
-    : [`#${p}-q`, `#${p}-status`, `#${p}-lang`, `#${p}-sort`];
+  const filterSelectors = [`#${p}-q`, `#${p}-status`, `#${p}-lang`, `#${p}-sort`];
   
   filterSelectors.forEach((sel) => {
     const el = $(sel);
@@ -1195,27 +994,14 @@ function wireList(tab) {
   
   if (prevBtn) {
     prevBtn.addEventListener('click', () => {
-      if (tab === 'tv') {
-        st.offset = Math.max(0, st.offset - (st.showsPerPage || 500));
-      } else {
-        st.offset = Math.max(0, st.offset - st.limit);
-      }
+      st.offset = Math.max(0, st.offset - st.limit);
       loadList(tab);
     });
   }
   
   if (nextBtn) {
     nextBtn.addEventListener('click', () => {
-      if (tab === 'tv') {
-        const showsPerPage = st.showsPerPage || 500;
-        const totalPages = st.totalShows ? Math.ceil(st.totalShows / showsPerPage) : 0;
-        if (st.offset / showsPerPage + 1 < totalPages) {
-          st.offset += showsPerPage;
-          loadList(tab);
-        }
-      } else {
-        if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
-      }
+      if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
     });
   }
 }
