@@ -191,7 +191,8 @@ function renderShowGroup(showName, episodes, st) {
 function renderList(tab) {
   const p = prefix(tab);
   const st = state.lists[tab];
-  const container = tab === 'tv' ? $(`#${p}-table`) : $(`#${p}-table tbody`);
+  const container = $(`#${p}-table`);
+  if (!container) return;
 
   if (!st.items.length) {
     container.innerHTML = `<p class="muted">${tab === 'movies' ? 'No movies match these filters.' : 'No episodes match these filters. Add a TV library on the Dashboard if you have not yet.'}</p>`;
@@ -306,9 +307,9 @@ async function loadList(tab) {
     
     while (fetched < totalToFetch) {
       const params = new URLSearchParams({
-        q: $(`#${p}-q`).value,
-        lang: $(`#${p}-lang`).value,
-        sort: $(`#${p}-sort`).value,
+        q: ($(`#${p}-q`) || {}).value || '',
+        lang: ($(`#${p}-lang`) || {}).value || 'all',
+        sort: ($(`#${p}-sort`) || {}).value || 'problems',
         libraryType: 'show',
         offset: String(fetched),
         limit: String(batchSize),
@@ -765,28 +766,34 @@ function wireList(tab) {
   });
   // Handoff buttons removed - downloader functionality removed
   // $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
-  $(`#${p}-prev`).addEventListener('click', () => {
-    if (tab === 'tv') {
-      // Page by show count
-      st.offset = Math.max(0, st.offset - (st.showsPerPage || 500));
-    } else {
-      st.offset = Math.max(0, st.offset - st.limit);
-    }
-    loadList(tab);
-  });
-  $(`#${p}-next`).addEventListener('click', () => {
-    if (tab === 'tv') {
-      // Page by show count
-      const showsPerPage = st.showsPerPage || 500;
-      const totalPages = st.totalShows ? Math.ceil(st.totalShows / showsPerPage) : 0;
-      if (st.offset / showsPerPage + 1 < totalPages) {
-        st.offset += showsPerPage;
-        loadList(tab);
+  const prevBtn = $(`#${p}-prev`);
+  const nextBtn = $(`#${p}-next`);
+  
+  if (prevBtn) {
+    prevBtn.addEventListener('click', () => {
+      if (tab === 'tv') {
+        st.offset = Math.max(0, st.offset - (st.showsPerPage || 500));
+      } else {
+        st.offset = Math.max(0, st.offset - st.limit);
       }
-    } else {
-      if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
-    }
-  });
+      loadList(tab);
+    });
+  }
+  
+  if (nextBtn) {
+    nextBtn.addEventListener('click', () => {
+      if (tab === 'tv') {
+        const showsPerPage = st.showsPerPage || 500;
+        const totalPages = st.totalShows ? Math.ceil(st.totalShows / showsPerPage) : 0;
+        if (st.offset / showsPerPage + 1 < totalPages) {
+          st.offset += showsPerPage;
+          loadList(tab);
+        }
+      } else {
+        if (st.offset + st.limit < st.total) { st.offset += st.limit; loadList(tab); }
+      }
+    });
+  }
 }
 
 function wire() {
