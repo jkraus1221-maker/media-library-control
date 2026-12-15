@@ -1,13 +1,11 @@
 'use strict';
 
-/** Local dashboard: http://127.0.0.1:4311 — scan status, filters, exports, downloader handoff. */
+/** Local dashboard: http://127.0.0.1:4311 — scan status, filters, coverage dashboard. */
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { loadConfig, scanAll, displayName, addLibrary, saveConfig } = require('./src/scan');
-const { toCsv, missingManifest } = require('./src/export');
-const { downloadForItems } = require('./src/download');
 const dbStore = require('./src/db');
 const arr = require('./src/arr');
 
@@ -32,8 +30,6 @@ let state = {
   lastScanAt: null,
   lastScanMs: 0,
   lastScanId: null,
-  lastDownloadAt: null,
-  lastDownloadResults: null,
   errors: [],
   progress: null,
   log: [],
@@ -137,8 +133,6 @@ function publicConfig() {
       overrides: l.overrides.map((o) => ({ match: o.match, requiredLanguages: o.requiredLanguages })),
     })),
     probeEmbedded: cfg.probeEmbedded,
-    downloader: { command: cfg.downloader.command, dryRun: cfg.downloader.dryRun !== false },
-    reportsDir: cfg.reportsDir,
   };
 }
 
@@ -175,7 +169,6 @@ const server = http.createServer(async (req, res) => {
         libraries: publicConfig().libraries,
         warnings: state.result ? state.result.warnings : [],
         summary: state.result ? state.result.summary : null,
-        download: state.lastDownloadResults ? { at: state.lastDownloadAt, results: state.lastDownloadResults } : null,
       });
     }
 
@@ -240,41 +233,6 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: 'not found' });
     }
 
-    if (p === '/api/export/missing.csv' || p === '/api/export/all.csv') {
-      if (!state.result) await rescan();
-      const items = p.endsWith('missing.csv')
-        ? state.result.items.filter((i) => i.missingLanguages.length > 0)
-        : state.result.items;
-      return send(res, 200, toCsv(items), {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${p.split('/').pop()}"`,
-      });
-    }
-
-    if (p === '/api/export/missing.json') {
-      if (!state.result) await rescan();
-      const manifest = missingManifest(state.result);
-      return send(res, 200, JSON.stringify(manifest, null, 2), {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="missing.json"',
-      });
-    }
-
-    if (p === '/api/download' && req.method === 'POST') {
-      const body = await readBody(req);
-      if (!state.result) await rescan();
-      const ids = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids) : null;
-      const targets = state.result.items.filter((i) =>
-        i.missingLanguages.length > 0 && (!ids || ids.has(i.id)));
-      const out = await downloadForItems(cfg, targets);
-      state.lastDownloadAt = new Date().toISOString();
-      state.lastDownloadResults = out.results;
-      if (db && out.results && out.results.length) {
-        try { dbStore.recordDownloads(db, state.lastScanId, out.results); } catch (err) { state.errors.push(`Could not log downloads: ${err.message}`); }
-      }
-      return send(res, 200, out);
-    }
-
     if (p === '/api/history') {
       if (!db) return send(res, 200, { available: false, scans: [], trend: null });
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 20)));
@@ -295,12 +253,6 @@ const server = http.createServer(async (req, res) => {
         status: q.status, library: q.library, type: q.type, lang: q.lang, q: q.q, sort: q.sort,
         offset: q.offset, limit: q.limit,
       }));
-    }
-
-    if (p === '/api/reports' && req.method === 'POST') {
-      if (!state.result) await rescan();
-      const { writeReports } = require('./src/export');
-      return send(res, 200, writeReports(state.result, cfg));
     }
 
     // ---------- *arr integration ----------
@@ -413,9 +365,6 @@ server.listen(port, host, async () => {
   console.log(`Plex subtitle coverage dashboard: http://${host}:${port}`);
   console.log(`Config: ${cfg.configPath}`);
   for (const lib of cfg.libraries) console.log(`  library "${lib.name}" -> ${lib.path} (requires ${lib.requiredLanguages.map(displayName).join(', ')})`);
-  if (cfg.downloader.dryRun !== false) {
-    console.log('Downloader is in DRY RUN mode (downloader.dryRun: true). Set it to false to actually invoke it.');
-  }
   // Start scan in background so server responds immediately
   rescan().then(() => {
     const s = state.result && state.result.summary;

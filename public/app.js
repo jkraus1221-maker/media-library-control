@@ -8,8 +8,8 @@ const state = {
   languages: {},
   tab: 'dashboard',
   lists: {
-    movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100, selected: new Set() },
-    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, selected: new Set(), groupedByShow: {}, showsPerPage: 500 },
+    movies: { type: 'movie', items: [], total: 0, offset: 0, limit: 100 },
+    tv: { type: 'episode', items: [], total: 0, offset: 0, limit: 500, groupedByShow: {}, showsPerPage: 500 },
   },
 };
 
@@ -217,7 +217,6 @@ function renderList(tab) {
   } else {
     container.innerHTML = st.items.map((item) => `
       <tr class="row ${item.status}">
-        <td><input type="checkbox" data-id="${item.id}" ${st.selected.has(item.id) ? 'checked' : ''}></td>
         <td>${statusBadge(item.status)}</td>
         <td class="title">
           ${esc(item.displayTitle)}
@@ -232,12 +231,6 @@ function renderList(tab) {
       </tr>`).join('');
   }
 
-  // Wire checkboxes
-  container.querySelectorAll('input[type=checkbox]').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      if (cb.checked) st.selected.add(cb.dataset.id); else st.selected.delete(cb.dataset.id);
-    });
-  });
   container.querySelectorAll('button.arr-add').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true; btn.textContent = '…';
@@ -357,32 +350,6 @@ async function loadList(tab) {
   renderList(tab);
 }
 
-async function handoff(tab) {
-  const p = prefix(tab);
-  const st = state.lists[tab];
-  const ids = [...st.selected];
-  const box = $(`#${p}-handoff-out`);
-  box.classList.remove('hidden');
-  box.innerHTML = '<p class="muted">Running…</p>';
-  try {
-    const out = await api('/api/download', { method: 'POST', body: JSON.stringify({ ids: ids.length ? ids : undefined }) });
-    renderHandoff(out, box);
-  } catch (err) {
-    box.innerHTML = `<p class="bad">Downloader failed: ${esc(err.message)}</p>`;
-  }
-}
-
-function renderHandoff(out, box) {
-  box.classList.remove('hidden');
-  const rows = (out.results || []).slice(0, 30).map((r) => `
-    <li class="${r.ran ? (r.ok ? 'good' : 'bad') : ''}">
-      <b>${esc(r.title)}</b> → ${esc(r.planned || r.message || '')}
-      ${r.ran ? (r.ok ? '<span class="tag good">ran</span>' : `<span class="tag bad">exit ${esc(r.exitCode)}</span>`) : '<span class="tag">planned</span>'}
-    </li>`).join('');
-  box.innerHTML = `<h3>Downloader handoff</h3>
-    <p class="muted">${out.configured ? (out.dryRun ? 'Dry run — nothing was executed.' : 'Commands were executed.') : 'No downloader command configured. Use missing.json with your subtitle tool.'}</p>
-    <ul>${rows}</ul>`;
-}
 
 function fillLanguageSelects(summary) {
   state.languages = summary ? summary.languages : {};
@@ -764,16 +731,6 @@ function wireList(tab) {
     el.addEventListener('change', () => { st.offset = 0; loadList(tab); });
     if (el.type === 'search') el.addEventListener('input', () => { st.offset = 0; loadList(tab); });
   });
-  const selectAll = $(`#${p}-selectAll`);
-  if (selectAll) {
-    selectAll.addEventListener('change', (e) => {
-      if (e.target.checked) st.items.forEach((i) => st.selected.add(i.id));
-      else st.items.forEach((i) => st.selected.delete(i.id));
-      renderList(tab);
-    });
-  }
-  // Handoff buttons removed - downloader functionality removed
-  // $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
   const prevBtn = $(`#${p}-prev`);
   const nextBtn = $(`#${p}-next`);
   
@@ -839,7 +796,7 @@ function wire() {
     const cfg = await api('/api/config');
     const configInfo = $('#config-info');
     if (configInfo) {
-      configInfo.textContent = `config: ${cfg.configPath} · downloader: ${cfg.downloader && cfg.downloader.command ? cfg.downloader.command + (cfg.downloader.dryRun ? ' (dry run)' : '') : 'not configured'}`;
+      configInfo.textContent = `config: ${cfg.configPath}`;
     }
   } catch (err) {
     const configInfo = $('#config-info');

@@ -55,14 +55,9 @@
   "probeCache": "data/probe-cache.json",
   "database": "data/subtitles.db",
   "keepScans": 30,
-  "reportsDir": "reports",
   "server": {
     "host": "0.0.0.0",
     "port": 4311
-  },
-  "downloader": {
-    "command": "",
-    "dryRun": true
   },
   "arr": {
     "enabled": true,

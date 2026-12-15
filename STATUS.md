@@ -36,15 +36,14 @@ Three tabs, choice remembered in `localStorage`.
 - Table: checkbox, coverage badge, title+year, missing langs, present langs (with
   "also has:" line for optional languages), file path, **Add to \*arr** button on every
   non-covered row.
-- "select all shown" + **Send selection to downloader**, own pager.
+- Own pager.
 - 1,684 movie items.
 
 ### TV Shows tab
 - Same layout, Sonarr as the owning app for per-row adds.
 - 30,715 episode items; 26,674 currently "missing all subtitles".
 
-Header (all tabs): Rescan, and CSV/JSON exports (`missing.csv`, `missing.json`,
-`all-items.csv`).
+Header (all tabs): Resync Movies / Resync TV buttons.
 
 ---
 
@@ -56,8 +55,6 @@ server.js     418 L  HTTP server + routes
 src/scan.js   551 L  library walk, subtitle discovery, ffprobe, classification
 src/db.js     282 L  SQLite (node:sqlite), saveScan/queryItems/history/trend
 src/probe.js  149 L  ffprobe wrapper + probe cache
-src/export.js  84 L  CSV/JSON writers + writeReports
-src/download.js 121 L downloader handoff (command exec, dry-run aware)
 src/languages.js 138 L ISO language codes -> names
 src/cli.js    197 L  headless CLI (--no-db, --history, --prune)
 src/arr.js    125 L  Sonarr/Radarr/SABnzbd client  ← NEW this session
@@ -75,8 +72,7 @@ in config.json** — they are read from the environment (`ARR_SONARR_KEY`, `ARR_
 ## 3. HTTP API
 
 Existing: `GET /api/config`, `GET /api/state`, `GET /api/items`, `GET|POST /api/libraries`,
-`POST /api/libraries/remove`, `POST /api/scan`, `GET /api/item/<id>`, `POST /api/download`,
-`POST /api/reports`, `GET /api/export/{missing.csv,missing.json,all.csv}`,
+`POST /api/libraries/remove`, `POST /api/scan`, `GET /api/item/<id>`,
 `GET /api/history`, `GET /api/history/items`, `GET /api/history/scan`.
 
 Added this session:
@@ -107,7 +103,6 @@ Added this session:
   "probeEmbedded": true, "probeConcurrency": 8, "probeCache": "data/probe-cache.json",
   "database": "data/subtitles.db", "keepScans": 30,
   "server": { "host": "0.0.0.0", "port": 4311 },
-  "downloader": { "command": "", "dryRun": true },
   "arr": {
     "enabled": true,
     "sonarr":  { "url": "http://10.10.1.165:8083" },

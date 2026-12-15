@@ -1,26 +1,22 @@
 'use strict';
 
-/** CLI: scan folders, print coverage, write reports, optionally hand items to a downloader. */
+/** CLI: scan folders, print coverage, store history in the database. */
 
 const path = require('path');
 const { loadConfig, scanAll, displayName, addLibrary, saveConfig } = require('./scan');
-const { writeReports, toCsv, missingManifest } = require('./export');
-const { downloadForItems } = require('./download');
 const dbStore = require('./db');
 
 function parseArgs(argv) {
   const args = {
     config: process.env.SUBTITLES_CONFIG || 'config.json',
-    download: false, show: 25, csv: false, forceProbe: false,
+    show: 25, forceProbe: false,
     libraries: [], name: null, type: null, languages: null, save: false, noProbe: false, list: false,
     history: false, noDb: false, prune: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--config' || a === '-c') args.config = argv[++i];
-    else if (a === '--download') args.download = true;
     else if (a === '--show') args.show = Number(argv[++i]);
-    else if (a === '--csv') args.csv = true;
     else if (a === '--force-probe') args.forceProbe = true;
     else if (a === '--no-probe') args.noProbe = true;
     else if (a === '--library' || a === '-L') args.libraries.push(argv[++i]);
@@ -56,8 +52,6 @@ async function main() {
   --save               write the --library folders into config.json so the dashboard keeps them
   --list               print configured libraries and exit
   --show N             how many problem items to print (default 25, 0 = none)
-  --csv                also print the missing list as CSV to stdout
-  --download           run config.downloader.command for each item with missing subtitles
   --no-probe           skip ffprobe (sidecar .srt files only — much faster on big libraries)
   --force-probe        ignore the ffprobe cache and re-read every file
   --history            print the stored scan history from data/subtitles.db
@@ -139,9 +133,7 @@ async function main() {
     for (const w of result.warnings.slice(0, 15)) console.log(`  - ${w}`);
   }
 
-  const paths = writeReports(result, cfg);
-  console.log(`\nDone in ${(ms / 1000).toFixed(1)}s. Reports written:`);
-  for (const [k, p] of Object.entries(paths)) console.log(`  ${k.padEnd(11)} ${p}`);
+  console.log(`\nDone in ${(ms / 1000).toFixed(1)}s.`);
 
   let scanId = null;
   if (db) {
@@ -161,32 +153,6 @@ async function main() {
 
   console.log(`\nOverall coverage: ${result.summary.ok}/${result.summary.total} (${result.summary.coveragePct}%)`);
 
-  if (args.csv) {
-    console.log('\n--- CSV (missing) ---');
-    process.stdout.write(toCsv(problems));
-  }
-
-  if (args.download) {
-    const manifest = missingManifest(result);
-    console.log(`\nHanding ${manifest.count} item(s) to the configured downloader:`);
-    const out = await downloadForItems(cfg, result.items.filter((i) => i.missingLanguages.length > 0));
-    if (!out.configured) {
-      console.log('  No downloader.command set in config.json. Set it like:');
-      console.log('    "downloader": { "command": "your-subtool --path {path} --languages {missing}", "dryRun": true }');
-    }
-    for (const r of out.results.slice(0, 20)) {
-      const flag = r.ran ? (r.ok ? 'ran  ' : 'FAIL ') : 'plan ';
-      console.log(`  [${flag}] ${r.title} -> ${r.planned || r.message}`);
-    }
-    if (db && out.results.length) {
-      try {
-        dbStore.recordDownloads(db, scanId, out.results);
-        console.log(`  Logged ${out.results.length} downloader attempt(s) in the database.`);
-      } catch (err) {
-        console.log(`  Could not log downloads: ${err.message}`);
-      }
-    }
-  }
 
   if (db) db.close();
 }
