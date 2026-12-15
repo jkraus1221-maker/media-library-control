@@ -680,9 +680,15 @@ async function rescanMovies() {
   $('#rescan-movies').disabled = true;
   $('#rescan-movies').textContent = 'Scanning Movies…';
   try {
-    await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'movie' }) });
+    const res = await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'movie', fetchSubtitles: true }) });
     await loadState();
     loadList('movies');
+    // Show Bazarr fetch result if any
+    if (res.fetch && res.fetch.triggered > 0) {
+      alert(`Bazarr: triggered ${res.fetch.triggered} subtitle downloads for ${res.fetch.matched} matched movies.`);
+    } else if (res.fetch && res.fetch.errors.length > 0) {
+      alert(`Bazarr errors: ${res.fetch.errors.slice(0, 3).join('; ')}`);
+    }
   } finally {
     $('#rescan-movies').disabled = false;
     $('#rescan-movies').textContent = 'Resync Movies';
@@ -704,16 +710,24 @@ async function rescanTv() {
   $('#rescan-tv').disabled = true;
   $('#rescan-tv').textContent = 'Scanning TV…';
   try {
-    await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'show' }) });
+    const res = await api('/api/scan', { method: 'POST', body: JSON.stringify({ libraryType: 'show', fetchSubtitles: true }) });
     await loadState();
     loadList('tv');
+    // Show Bazarr fetch result if any
+    if (res.fetch && res.fetch.triggered > 0) {
+      statusText.textContent = `Bazarr: triggered ${res.fetch.triggered} subtitle downloads`;
+      statusLog.innerHTML = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched episodes.</div>`;
+    } else if (res.fetch && res.fetch.errors.length > 0) {
+      statusText.textContent = 'Scan complete';
+      statusLog.innerHTML = `<div class="bad">Bazarr errors: ${esc(res.fetch.errors.slice(0, 3).join('; '))}</div>`;
+    }
   } finally {
     $('#rescan-tv').disabled = false;
     $('#rescan-tv').textContent = 'Resync TV';
     // Hide the status panel after completion
     setTimeout(() => {
       statusPanel.style.display = 'none';
-    }, 3000);
+    }, 5000);
   }
 }
 

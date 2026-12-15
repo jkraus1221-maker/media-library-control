@@ -8,6 +8,7 @@ const path = require('path');
 const { loadConfig, scanAll, displayName, addLibrary, saveConfig } = require('./src/scan');
 const dbStore = require('./src/db');
 const arr = require('./src/arr');
+const bazarr = require('./src/bazarr');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -23,6 +24,7 @@ const configPath = process.env.SUBTITLES_CONFIG || path.join(__dirname, 'config.
 const cfg = loadConfig(configPath);
 const db = dbStore.openDb(cfg);
 const arrInfo = arr.init(cfg);
+const bazarrInfo = bazarr.init(cfg);
 
 let state = {
   result: null,
@@ -82,6 +84,74 @@ async function rescan(libraryType = null) {
     state.scanning = false;
   }
   return state.result;
+}
+
+
+/**
+ * Trigger Bazarr to fetch missing subtitles for library items.
+ * Builds an index of Bazarr's wanted lists, matches our items, and triggers downloads.
+ * Returns { triggered, matched, skipped, errors }.
+ */
+async function fetchSubtitles(libraryType = null) {
+  if (!bazarrInfo.enabled) {
+    return { triggered: 0, matched: 0, skipped: 0, errors: ['Bazarr integration is disabled in config.json'] };
+  }
+  if (!state.result) {
+    return { triggered: 0, matched: 0, skipped: 0, errors: ['No scan result — run a scan first'] };
+  }
+  
+  noteProgress({ phase: 'bazarr', message: 'Building Bazarr index…' });
+  
+  let index;
+  try {
+    index = await bazarr.buildIndex();
+  } catch (err) {
+    return { triggered: 0, matched: 0, skipped: 0, errors: [`Could not reach Bazarr: ${err.message}`] };
+  }
+  
+  // Filter items by library type if specified, and only those missing subtitles
+  let items = state.result.items.filter((i) => i.missingLanguages.length > 0);
+  if (libraryType) {
+    const libType = libraryType === 'show' ? 'show' : 'movie';
+    items = items.filter((i) => i.libraryType === libType);
+  }
+  
+  noteProgress({ phase: 'bazarr', message: `Matching ${items.length} item(s) against Bazarr…` });
+  
+  let triggered = 0, matched = 0, skipped = 0;
+  const errors = [];
+  const CONCURRENCY = 10;
+  
+  for (let i = 0; i < items.length; i += CONCURRENCY) {
+    const batch = items.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(batch.map(async (item) => {
+      const match = bazarr.matchItem(index, item);
+      if (!match.matched) {
+        skipped++;
+        return;
+      }
+      matched++;
+      try {
+        const res = await bazarr.download({
+          kind: match.kind,
+          episodeId: match.episodeId,
+          seriesId: match.seriesId,
+          movieId: match.movieId,
+        });
+        if (res.ok) triggered++;
+        else errors.push(`${item.title || item.displayTitle}: Bazarr returned ${res.status}`);
+      } catch (err) {
+        errors.push(`${item.title || item.displayTitle}: ${err.message}`);
+      }
+    }));
+    
+    const done = Math.min(i + CONCURRENCY, items.length);
+    noteProgress({ phase: 'bazarr', message: `Triggered ${triggered}/${done} subtitle downloads…` });
+  }
+  
+  noteProgress({ phase: 'bazarr', message: `Done: ${triggered} triggered, ${skipped} not in Bazarr, ${errors.length} errors` });
+  
+  return { triggered, matched, skipped, errors: errors.slice(0, 20) };
 }
 
 function send(res, status, body, headers = {}) {
@@ -214,7 +284,21 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/scan' && req.method === 'POST') {
       const body = await readBody(req);
       await rescan(body.libraryType);
-      return send(res, 200, { summary: state.result ? state.result.summary : null, warnings: state.result ? state.result.warnings : [] });
+      // If fetchSubtitles is true, trigger Bazarr to fetch missing subs
+      let fetchResult = null;
+      if (body.fetchSubtitles) {
+        fetchResult = await fetchSubtitles(body.libraryType);
+        // Re-scan after fetching to update coverage
+        if (fetchResult.triggered > 0) {
+          noteProgress({ phase: 'rescan', message: 'Re-scanning after subtitle fetch…' });
+          await rescan(body.libraryType);
+        }
+      }
+      return send(res, 200, { 
+        summary: state.result ? state.result.summary : null, 
+        warnings: state.result ? state.result.warnings : [],
+        fetch: fetchResult,
+      });
     }
 
     if (p === '/api/items') {
