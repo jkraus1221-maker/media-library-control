@@ -9,6 +9,14 @@
   },
   "scripts": {
     "scan": "node src/cli.js",
-    "serve": "node server.js"
+    "serve": "node server.js",
+    "start": "node server.js"
+  },
+  "main": "server.js",
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }
