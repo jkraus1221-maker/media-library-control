@@ -231,11 +231,12 @@ Current running instance: background pid 2784432 (`proc_1eb6cee9fd71` in the ses
 - **113 shows** tracked in Sonarr but not on disk (listed separately)
 - **"not in Sonarr" dropped from 132 → 9** after fuzzy + folder matching
 
-### The remaining 9 "not in Sonarr" shows
+### The remaining "not in Sonarr" shows (9 → 8 after 2026-12-15 fix)
+- **Parks and Recreation 2009** — **FIXED 2026-12-15** (see §11)
 - **Total Drama** (4 folders: Action, All Stars, Revenge of the Island, World Tour) — Sonarr tracks as one series "Total Drama" at `/mnt/tv/Total Drama Island (2007)`
 - **Dragons - Race to the Edge** — Sonarr has "Dragons" (movie) but disk has the Netflix series
 - **Justice League Unlimited** — Sonarr has "Justice League" but not the spinoff
-- **Parks and Recreation 2009**, **Ms Rachel**, **Specials** — need investigation
+- **Ms Rachel**, **Specials** — need investigation
 
 ### Key insight
 This was **never a routing problem**. The files are all correctly on the NAS at `/mnt/kraushouse/Plex/TV/...`. Sonarr sees them at `/mnt/tv/...` (different mount point on CT 101, same underlying storage). **No renaming is needed** — Sonarr already has the files (Batman: 89, Breaking Bad: 62, House: 176, Tosh.0: 301).
@@ -260,3 +261,32 @@ The "doubles" concern is valid but the fix isn't renaming — it's making sure S
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title
 
+---
+
+## 11. Parks and Rec Sonarr fix (2026-12-15T21:30Z)
+
+**Completed:** Parks and Recreation registered in Sonarr; phantom series removed.
+
+### What was wrong
+- Sonarr series id 163, "Special 7: Special Crime Investigation Unit" (2019 Japanese anime, tvdb 368757), was registered with `path: /mnt/tv/Parks and Recreation (2009) Season 1-7` — a folder that contains zero Special 7 files (verified: nothing named Special 7 exists anywhere on the NAS).
+- Sonarr had imported Parks and Rec S01E01–E06 as Special 7's episode files (6 files, ~4.6 GB).
+- Its grab history was full of unrelated shows (Sesame Street, Below Deck, CoComelon, Pokémon, The Simpsons) — the record was tangled; treat as a mis-registration, not a library decision.
+- Consequence: adding the real Parks and Rec failed with "Path already configured for another series" (SeriesPathValidator), which is why the rollup showed `inSonarr: false`.
+
+### Disk verification (all on NAS, complete)
+- `/mnt/kraushouse/Plex/TV/Parks and Recreation (2009) Season 1-7/` — 7 seasons, all 125 official episodes present: S1 6, S2 24, S3 16, S4 22, S5 22, S6 22 (two double-episode files: S06E01-E02, S06E21-E22), S7 13 (finale S07E12-E13 is one double file) → 122 episode files.
+- Plus 3 extras in `Featurettes/Specials/` (reunion special, PaleyFest 10th Anniversary, Paley Center salute).
+- 100% subtitle coverage per the app's rollup.
+
+### Actions taken
+1. `DELETE /api/v3/series/163?deleteFiles=false` — phantom removed (no files deleted).
+2. `POST /api/v3/series` — added Parks and Recreation (2009), tvdbId 84912, qualityProfileId 1 ("Any", used by 307/308 series), path `/mnt/tv/Parks and Recreation (2009) Season 1-7`, monitored, no search triggered. → **series id 314**.
+3. `POST /api/v3/command` RescanSeries for series 314.
+
+### Verified results
+- Sonarr: series 314, 122 episode files indexed, percentOfEpisodes 100, seasons 1–7 monitored.
+- App rollup `/api/shows/status`: Parks and Rec 2009 now `inSonarr: true`, coveragePct 100.
+- "not in Sonarr" count: **9 → 8**. Remaining: Total Drama (4), Dragons, Justice League Unlimited, Ms Rachel, Specials.
+
+### Known cosmetic gap
+- Rollup reports `latestOnDisk: {season: 7, episode: 12}` because `src/scan.js` doesn't parse double-episode filenames (`S07E12-E13`). Not fixed yet — parser work item.
