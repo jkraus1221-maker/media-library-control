@@ -288,5 +288,7 @@ The "doubles" concern is valid but the fix isn't renaming — it's making sure S
 - App rollup `/api/shows/status`: Parks and Rec 2009 now `inSonarr: true`, coveragePct 100.
 - "not in Sonarr" count: **9 → 8**. Remaining: Total Drama (4), Dragons, Justice League Unlimited, Ms Rachel, Specials.
 
-### Known cosmetic gap
-- Rollup reports `latestOnDisk: {season: 7, episode: 12}` because `src/scan.js` doesn't parse double-episode filenames (`S07E12-E13`). Not fixed yet — parser work item.
+### Known cosmetic gap — FIXED (commit cfb8dd7)
+- Rollup previously reported `latestOnDisk: {season: 7, episode: 12}` because `src/scan.js` didn't parse double-episode filenames (`S07E12-E13`).
+- Fixed 2026-12-15: double-episode pattern added to `EPISODE_PATTERNS`; `episodesOf()` emits every episode a file covers; pass 3 writes one item per episode (id suffixed for multi-episode files); sidecar matching accepts any episode of a double file.
+- Verified: Parks and Rec rollup now `latestOnDisk: S07E13`, 125 episodes, 100% coverage; full scan clean (30,353 TV episodes).
