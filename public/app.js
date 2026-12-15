@@ -764,11 +764,14 @@ function wireList(tab) {
     el.addEventListener('change', () => { st.offset = 0; loadList(tab); });
     if (el.type === 'search') el.addEventListener('input', () => { st.offset = 0; loadList(tab); });
   });
-  $(`#${p}-selectAll`).addEventListener('change', (e) => {
-    if (e.target.checked) st.items.forEach((i) => st.selected.add(i.id));
-    else st.items.forEach((i) => st.selected.delete(i.id));
-    renderList(tab);
-  });
+  const selectAll = $(`#${p}-selectAll`);
+  if (selectAll) {
+    selectAll.addEventListener('change', (e) => {
+      if (e.target.checked) st.items.forEach((i) => st.selected.add(i.id));
+      else st.items.forEach((i) => st.selected.delete(i.id));
+      renderList(tab);
+    });
+  }
   // Handoff buttons removed - downloader functionality removed
   // $(`#${p}-handoff`).addEventListener('click', () => handoff(tab));
   const prevBtn = $(`#${p}-prev`);
