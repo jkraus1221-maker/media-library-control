@@ -4,3 +4,4 @@ data/subtitles.db
 node_modules/
 package-lock.json
 data/*.log
+data/subtitles.db.corrupted
