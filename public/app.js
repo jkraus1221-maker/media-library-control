@@ -454,7 +454,9 @@ async function addLibrary() {
 }
 
 function renderWarnings() {
-  $('#warnings').innerHTML = state.warnings.length
+  const warningsEl = $('#warnings');
+  if (!warningsEl) return; // Element doesn't exist, skip
+  warningsEl.innerHTML = state.warnings.length
     ? state.warnings.map((w) => `<li>${esc(w)}</li>`).join('')
     : '<li class="muted">none</li>';
 }
