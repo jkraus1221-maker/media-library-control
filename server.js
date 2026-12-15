@@ -661,7 +661,7 @@ const server = http.createServer(async (req, res) => {
             if (key && !sonarrByTitle.has(key)) {
               sonarrByTitle.set(key, {
                 id: s.id, title: s.title, year: s.year || null, monitored: s.monitored === true,
-                status: s.status || null, overview: (s.overview || '').slice(0, 300),
+                status: s.status || null, path: s.path || null, overview: (s.overview || '').slice(0, 300),
                 episodeFileCount: s.statistics && typeof s.statistics.episodeFileCount === 'number' ? s.statistics.episodeFileCount : null,
                 totalEpisodeCount: s.statistics && typeof s.statistics.totalEpisodeCount === 'number' ? s.statistics.totalEpisodeCount : null,
                 seasonCounts: Array.isArray(s.seasons) ? s.seasons.filter((x) => x && typeof x.seasonNumber === 'number' && typeof x.episodeCount === 'number').map((x) => ({ season: x.seasonNumber, episodes: x.episodeCount })) : null,
@@ -673,6 +673,13 @@ const server = http.createServer(async (req, res) => {
           for (const rec of sonarrByTitle.values()) {
             const norm = normalizeTitle(rec.title);
             if (norm && !sonarrByNorm.has(norm)) sonarrByNorm.set(norm, rec);
+            // Also index by folder basename — Sonarr's path is the source of truth
+            // for what's on disk (e.g. "Batman The Animated Serires" with the typo).
+            if (rec.path) {
+              const folderName = rec.path.split('/').pop();
+              const folderNorm = normalizeTitle(folderName);
+              if (folderNorm && !sonarrByNorm.has(folderNorm)) sonarrByNorm.set(folderNorm, rec);
+            }
           }
         } catch (err) { sonarrError = err.message; }
       }
