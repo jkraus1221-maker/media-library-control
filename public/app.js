@@ -510,6 +510,20 @@ async function loadState() {
   } else {
     progressEl.classList.add('hidden');
   }
+  
+  // Also hide the TV resync panel if not scanning
+  const tvPanel = $('#tv-resync-status');
+  if (tvPanel && !data.scanning) {
+    tvPanel.style.display = 'none';
+  }
+  
+  // Ensure buttons are enabled if not scanning
+  if (!data.scanning) {
+    $('#rescan-movies').disabled = false;
+    $('#rescan-movies').textContent = 'Resync Movies';
+    $('#rescan-tv').disabled = false;
+    $('#rescan-tv').textContent = 'Resync TV';
+  }
 }
 
 function pollScanProgress() {
