@@ -1,0 +1,18 @@
+Plex subtitle coverage dashboard: http://0.0.0.0:4311
+Config: /home/chuck/code/media-library-control/config.json
+  library "Movies" -> /mnt/kraushouse/Plex/Movies (requires English)
+  library "TV" -> /mnt/kraushouse/Plex/TV (requires English)
+Auto-sync scheduled: every 6 hour(s) (first run in 6h)
+  … Walking /mnt/kraushouse/Plex/Movies …
+  … Movies: 1684 video(s), 549 subtitle file(s) found
+  … Movies: ffprobe needed for 1683/1684 video(s) (the rest are already covered by subtitle files)
+Database: /home/chuck/code/media-library-control/data/subtitles.db (30 scans, 818472 item rows, 1484.3 MB)
+Coverage vs previous scan: 59% -> 59% (0 pts, 0 items)
+  … Movies: ffprobe read 0 new video(s)
+  … Movies complete: 934/1684 covered (55.5%)
+  … Walking /mnt/kraushouse/Plex/TV …
+  … TV: 30719 video(s), 4096 subtitle file(s) found
+  … TV: ffprobe needed for 30718/30719 video(s) (the rest are already covered by subtitle files)
+  … TV: ffprobe read 0 new video(s)
+  … TV complete: 19113/32403 covered (59%)
+First scan: 19113/32403 covered (59%), 8242 missing everything, 5048 partial

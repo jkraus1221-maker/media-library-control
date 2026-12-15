@@ -4,6 +4,7 @@
 const state = {
   summary: null,
   warnings: [],
+  recentErrors: [],
   scanning: false,
   schedule: null,
   languages: {},
@@ -503,6 +504,24 @@ function renderWarnings() {
     : '<li class="muted">none</li>';
 }
 
+function renderRecentErrors(errors) {
+  state.recentErrors = errors;
+  const errorsEl = $('#recent-errors');
+  if (!errorsEl) return;
+  if (!errors.length) {
+    errorsEl.innerHTML = '<p class="muted">No errors recorded.</p>';
+    return;
+  }
+  errorsEl.innerHTML = errors.map((e) => `
+    <div class="error-entry">
+      <span class="error-code">${esc(e.code)}</span>
+      <span class="error-time">${esc(new Date(e.timestamp).toLocaleString())}</span>
+      <div class="error-msg">${esc(e.message)}</div>
+      ${e.description ? `<div class="error-desc muted">${esc(e.description)}</div>` : ''}
+    </div>
+  `).join('');
+}
+
 async function loadHistory() {
   let h;
   try { h = await api('/api/history?limit=12'); } catch (err) { return; }
@@ -542,6 +561,7 @@ async function loadState() {
   renderLibraries(data.libraries);
   renderSummary();
   renderWarnings();
+  renderRecentErrors(data.recentErrors || []);
   renderSchedule();
   const scanMeta = $('#scan-meta');
   if (scanMeta) {

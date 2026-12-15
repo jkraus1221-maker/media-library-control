@@ -1,0 +1,1 @@
+{"id":1,"timestamp":"2026-12-15T11:28:48.221Z","code":"EAPP003","message":"Folder does not exist: /nonexistent/path/xyz","description":"No libraries configured","context":{"route":"addLibrary"}}

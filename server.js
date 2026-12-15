@@ -9,6 +9,7 @@ const { loadConfig, scanAll, displayName, addLibrary, saveConfig } = require('./
 const dbStore = require('./src/db');
 const arr = require('./src/arr');
 const bazarr = require('./src/bazarr');
+const { logError, getErrors, getErrorStats, ERROR_CODES } = require('./src/errors');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -21,8 +22,21 @@ const MIME = {
 };
 
 const configPath = process.env.SUBTITLES_CONFIG || path.join(__dirname, 'config.json');
-const cfg = loadConfig(configPath);
-const db = dbStore.openDb(cfg);
+let cfg;
+try {
+  cfg = loadConfig(configPath);
+} catch (err) {
+  logError('EAPP001', err.message, { configPath });
+  console.error('Fatal: could not load config — exiting.');
+  process.exit(1);
+}
+let db = null;
+try {
+  db = dbStore.openDb(cfg);
+} catch (err) {
+  logError('EDB002', err.message, { database: cfg.database });
+  console.error('Warning: database failed to open — history disabled.');
+}
 const arrInfo = arr.init(cfg);
 const bazarrInfo = bazarr.init(cfg);
 
@@ -103,6 +117,7 @@ async function runScheduledSync() {
   } catch (err) {
     lastScheduledSyncAt = startedAt;
     lastScheduledSyncResult = { at: startedAt, error: err.message };
+    logError('ESCH001', err.message);
     noteProgress({ phase: 'schedule', message: `Scheduled sync failed: ${err.message}` });
   }
 }
@@ -132,6 +147,7 @@ async function rescan(libraryType = null) {
       : cfg.libraries;
     
     if (libsToScan.length === 0) {
+      logError('EAPP004', `No libraries found for type: ${libraryType}`, { libraryType });
       state.progress = { phase: 'error', message: `No libraries found for type: ${libraryType}` };
       state.scanning = false;
       return state.result;
@@ -147,11 +163,13 @@ async function rescan(libraryType = null) {
         state.lastScanId = dbStore.saveScan(db, state.result, { durationMs: state.lastScanMs, startedAt });
         dbStore.pruneScans(db, cfg.keepScans);
       } catch (err) {
+        logError('EDB003', err.message);
         state.errors.push(`Could not save scan to database: ${err.message}`);
       }
     }
     state.progress = { phase: 'done', message: `Scan finished in ${(state.lastScanMs / 1000).toFixed(1)}s` };
   } catch (err) {
+    logError('ESNC001', err.message, { libraryType });
     state.errors.push(`Scan failed: ${err.message}`);
     state.progress = { phase: 'error', message: err.message };
   } finally {
@@ -168,9 +186,11 @@ async function rescan(libraryType = null) {
  */
 async function fetchSubtitles(libraryType = null) {
   if (!bazarrInfo.enabled) {
+    logError('EBAZ001', 'Bazarr integration disabled in config.json');
     return { triggered: 0, matched: 0, skipped: 0, errors: ['Bazarr integration is disabled in config.json'] };
   }
   if (!state.result) {
+    logError('EBAZ005', 'No scan result available');
     return { triggered: 0, matched: 0, skipped: 0, errors: ['No scan result — run a scan first'] };
   }
   
@@ -180,6 +200,7 @@ async function fetchSubtitles(libraryType = null) {
   try {
     index = await bazarr.buildIndex();
   } catch (err) {
+    logError('EBAZ002', err.message, { url: bazarrInfo.url });
     return { triggered: 0, matched: 0, skipped: 0, errors: [`Could not reach Bazarr: ${err.message}`] };
   }
   
@@ -217,9 +238,13 @@ async function fetchSubtitles(libraryType = null) {
           movieId: match.movieId,
         });
         if (res.ok) triggered++;
-        else errors.push(`${item.title || item.displayTitle}: Bazarr returned ${res.status}`);
+        else {
+          errors.push(`${item.title || item.displayTitle}: Bazarr returned ${res.status}`);
+          logError('EBAZ003', `Bazarr returned ${res.status}`, { item: item.title || item.displayTitle });
+        }
       } catch (err) {
         errors.push(`${item.title || item.displayTitle}: ${err.message}`);
+        logError('EBAZ002', err.message, { item: item.title || item.displayTitle });
       }
     }));
     
@@ -319,6 +344,7 @@ const server = http.createServer(async (req, res) => {
         summary: state.result ? state.result.summary : null,
         liveCoverage: state.liveCoverage,  // Live coverage during scan
         schedule: scheduleInfo(),
+        recentErrors: getErrors({ limit: 10 }),
       });
     }
 
@@ -343,6 +369,7 @@ const server = http.createServer(async (req, res) => {
           warnings: state.result ? state.result.warnings : [],
         });
       } catch (err) {
+        logError('EAPP003', err.message, { route: 'addLibrary' });
         return send(res, 400, { error: err.message });
       }
     }
@@ -542,8 +569,20 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/errors') {
+      const code = url.searchParams.get('code') || undefined;
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+      const since = url.searchParams.get('since') || undefined;
+      return send(res, 200, {
+        stats: getErrorStats(),
+        codes: ERROR_CODES,
+        errors: getErrors({ code, limit, since }),
+      });
+    }
+
     return send(res, 404, { error: `No route for ${p}` });
   } catch (err) {
+    logError('EAPI001', err.message, { route: p });
     return send(res, 500, { error: err.message });
   }
 });
@@ -567,6 +606,7 @@ server.listen(port, host, async () => {
     const s = state.result && state.result.summary;
     if (s) console.log(`First scan: ${s.ok}/${s.total} covered (${s.coveragePct}%), ${s.missing} missing everything, ${s.partial} partial`);
   }).catch(err => {
+    logError('ESNC001', err.message, { stage: 'startup' });
     console.error(`Background scan failed: ${err.message}`);
   });
   if (db) {
