@@ -42,6 +42,8 @@ const EPISODE_PATTERNS = [
 const BARE_NUMBER_RE = /(?:^|[\s._-])(\d{2,3})(?:[\s._-]|$)/;
 
 const SEASON_DIR_RE = /^(season|temporada|staffel)[\s._-]*\d+/i;
+// Season dir with trailing noise: "S01.BluRay", "S05 AMZN", "Season 2 DVDRip"
+const SEASON_DIR_NOISE_RE = /^(?:.*[\s._-])?(?:season|temporada|staffel)[\s._-]*\d+(?:[\s._-].*)?$|(?:.*[\s._-])?s[\s._-]*\d{1,2}(?:[\s._-].*)?$/i;
 
 const TITLE_NOISE = new Set([
   '1080p', '720p', '480p', '2160p', '4k', 'uhd', 'hd', 'sd', 'x264', 'x265', 'h264', 'h265', 'hevc', 'avc',
@@ -221,7 +223,7 @@ function episodeOf(name, parentDir = '') {
   }
   
   // If inside a Season directory, try bare-number pattern
-  if (parentDir && SEASON_DIR_RE.test(parentDir)) {
+  if (parentDir && (SEASON_DIR_RE.test(parentDir) || SEASON_DIR_NOISE_RE.test(parentDir))) {
     const m = name.match(BARE_NUMBER_RE);
     if (m) {
       // Extract season from directory name
@@ -264,21 +266,23 @@ function cleanTitle(nameNoExt) {
   return out || nameNoExt;
 }
 
+/** Directory name that looks like a season folder, optionally prefixed with the show name. */
+const SEASON_SUFFIX_DIR_RE = /^(?:.*[\s._-])?(?:season|temporada|staffel)[\s._-]*\d+(?:[\s._-].*)?$|(?:.*[\s._-])?s[\s._-]*\d{1,2}(?:[\s._-].*)?$/i;
+
 function deriveShow(lib, relPath, ep) {
   const parts = relPath.split(path.sep).slice(0, -1);
+  // Walk up from the video's parent. A season-ish directory ("Season 1", "S01.BluRay",
+  // "Archer Season 1") means the show name is the directory ABOVE it.
   for (let i = parts.length - 1; i >= 0; i--) {
-    // Match "Season X", "Sxx", "Season X-Y", or directory names that end with season info
-    if (SEASON_DIR_RE.test(parts[i]) || 
-        /^s[\s._-]*\d{1,2}$/i.test(parts[i]) ||
-        /\s+season\s+\d+/i.test(parts[i]) ||
-        /\s+season\s+\d+-\d+/i.test(parts[i])) {
-      const show = parts.slice(0, i).join(' / ');
-      if (show) {
-        // Clean up show name by removing season info like "Season 1-7" or "Season 1"
-        let cleanShow = show.split(path.sep).pop();
+    if (SEASON_DIR_RE.test(parts[i]) || SEASON_DIR_NOISE_RE.test(parts[i]) || SEASON_SUFFIX_DIR_RE.test(parts[i])) {
+      if (i > 0) {
+        // Show name is the parent directory, stripped of any trailing season info.
+        let cleanShow = parts[i - 1];
         cleanShow = cleanShow.replace(/\s+Season\s+\d+(-\d+)?\s*$/i, '');
+        cleanShow = cleanShow.replace(/\s+S\d+(?:-\d+)?\s*$/i, '');
         return cleanTitle(cleanShow);
       }
+      // Season dir is the top-level library folder itself — fall through to parent naming.
     }
   }
   if (parts.length) return cleanTitle(parts[parts.length - 1]);

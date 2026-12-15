@@ -355,6 +355,17 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   };
 }
 
+
+/** Normalize a title for fuzzy matching: lowercase, strip punctuation, drop years. */
+function normalizeTitle(t) {
+  if (!t) return '';
+  let s = String(t).toLowerCase();
+  s = s.replace(/\(\s*\d{4}\s*\)/g, '');           // drop (2019)
+  s = s.replace(/\b\d{4}\b/g, '');                   // drop bare 2019
+  s = s.replace(/[^a-z0-9]+/g, '');                      // strip punctuation/spaces
+  return s;
+}
+
 function send(res, status, body, headers = {}) {
   const payload = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
@@ -640,6 +651,7 @@ const server = http.createServer(async (req, res) => {
       }
       // Sonarr's view of the same shows (series record + wanted/missing episode counts).
       let sonarrByTitle = new Map();
+      let sonarrByNorm = new Map();  // normalized title -> record, for fuzzy matching
       let sonarrError = null;
       if (arrInfo.enabled) {
         try {
@@ -658,11 +670,18 @@ const server = http.createServer(async (req, res) => {
               });
             }
           }
+          for (const rec of sonarrByTitle.values()) {
+            const norm = normalizeTitle(rec.title);
+            if (norm && !sonarrByNorm.has(norm)) sonarrByNorm.set(norm, rec);
+          }
         } catch (err) { sonarrError = err.message; }
       }
       const shows = [];
       for (const g of groups.values()) {
-        const rec = sonarrByTitle.get(g.show.toLowerCase());
+        // Exact match first, then fuzzy (normalized) match so folder-name
+        // variants like "Bluey 2018" vs "Bluey (2018)" still link up.
+        let rec = sonarrByTitle.get(g.show.toLowerCase());
+        if (!rec) rec = sonarrByNorm.get(normalizeTitle(g.show));
         // Episodes Sonarr counts in its database that we have no file for on disk.
         let missingVsSonarr = null;
         if (rec && rec.totalEpisodeCount !== null && g.episodes > 0) {
@@ -687,11 +706,12 @@ const server = http.createServer(async (req, res) => {
         });
       }
       // Shows Sonarr tracks that we never found on disk.
-      const found = new Set(shows.map((s) => s.show.toLowerCase()));
+      const found = new Set(shows.map((s) => normalizeTitle(s.show)));
       const onSonarrOnly = [];
       if (arrInfo.enabled) {
         for (const rec of sonarrByTitle.values()) {
-          if (!found.has(rec.title.toLowerCase())) {
+          const norm = normalizeTitle(rec.title);
+          if (norm && !found.has(norm)) {
             onSonarrOnly.push({ show: rec.title, year: rec.year, onDisk: false, wanted: rec.wanted, totalEpisodeCount: rec.totalEpisodeCount });
           }
         }
