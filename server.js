@@ -35,12 +35,25 @@ let state = {
   errors: [],
   progress: null,
   log: [],
+  liveCoverage: null,  // Live coverage during scan
 };
 
 function noteProgress(p) {
   state.progress = p;
   state.log.push(`${new Date().toLocaleTimeString()} ${p.message}`);
   if (state.log.length > 25) state.log.shift();
+  
+  // If we have a result and this is a coverage update, track it live
+  if (state.result && p.phase === 'coverage') {
+    state.liveCoverage = {
+      coveragePct: p.coveragePct,
+      ok: p.ok,
+      partial: p.partial,
+      missing: p.missing,
+      total: p.total,
+    };
+  }
+  
   console.log(`  … ${p.message}`);
 }
 
@@ -108,6 +121,7 @@ async function rescan(libraryType = null) {
   if (state.scanning) return state.result;
   state.scanning = true;
   state.progress = { phase: 'start', message: 'Scan started' };
+  state.liveCoverage = null;  // Clear live coverage
   const started = Date.now();
   try {
     const startedAt = new Date().toISOString();
@@ -303,6 +317,7 @@ const server = http.createServer(async (req, res) => {
         libraries: publicConfig().libraries,
         warnings: state.result ? state.result.warnings : [],
         summary: state.result ? state.result.summary : null,
+        liveCoverage: state.liveCoverage,  // Live coverage during scan
         schedule: scheduleInfo(),
       });
     }

@@ -540,6 +540,22 @@ async function scanAll(cfg, opts = {}) {
       coveragePct: total ? Math.round((ok / total) * 1000) / 10 : 0,
       byLanguage: Object.fromEntries([...langTally.entries()].map(([code, t]) => [code, { ...t, name: displayName(code) }])),
     });
+    
+    // Report live coverage after each library
+    const runningTotal = items.length;
+    const runningOk = items.filter(i => i.status === 'ok').length;
+    const runningPartial = items.filter(i => i.status === 'partial').length;
+    const runningMissing = items.filter(i => i.status === 'missing').length;
+    progress({
+      phase: 'coverage',
+      library: lib.name,
+      message: `${lib.name} complete: ${runningOk}/${runningTotal} covered (${Math.round((runningOk / runningTotal) * 1000) / 10}%)`,
+      coveragePct: runningTotal ? Math.round((runningOk / runningTotal) * 1000) / 10 : 0,
+      ok: runningOk,
+      partial: runningPartial,
+      missing: runningMissing,
+      total: runningTotal,
+    });
   }
 
   const statusWeight = { missing: 0, partial: 1, ok: 2 };

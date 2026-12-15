@@ -36,16 +36,22 @@ function showTab(name) {
 /* ---------- summary ---------- */
 function renderSummary() {
   const s = state.summary;
+  const live = state.liveCoverage;
   const box = $('#summary');
   if (!box) return; // Element doesn't exist, skip
-  if (!s) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
+  if (!s && !live) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
+  
+  // Use live coverage if scan is in progress, otherwise use final summary
+  const display = state.scanning && live ? live : s;
+  if (!display) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
+  
   const cards = [];
   cards.push(`
     <div class="card big">
-      <div class="k">Overall coverage</div>
-      <div class="v">${s.coveragePct}%</div>
-      <div class="meter"><span style="width:${s.coveragePct}%"></span></div>
-      <div class="sub">${s.ok} covered · ${s.partial} partial · ${s.missing} none · ${s.total} items</div>
+      <div class="k">Overall coverage${state.scanning ? ' (live)' : ''}</div>
+      <div class="v">${display.coveragePct}%</div>
+      <div class="meter"><span style="width:${display.coveragePct}%"></span></div>
+      <div class="sub">${display.ok} covered · ${display.partial} partial · ${display.missing} none · ${display.total} items</div>
     </div>`);
   for (const lib of s.libraries) {
     const langs = Object.entries(lib.byLanguage)
@@ -530,6 +536,7 @@ async function loadState() {
   state.summary = data.summary;
   state.warnings = data.warnings || [];
   state.scanning = data.scanning;
+  state.liveCoverage = data.liveCoverage;  // Live coverage during scan
   if (data.schedule) state.schedule = data.schedule;
   fillLanguageSelects(data.summary);
   renderLibraries(data.libraries);
