@@ -32,9 +32,17 @@ const DEFAULTS = {
   schedule: { enabled: false, intervalHours: 12 },
 };
 
+const DOUBLE_EPISODE_PATTERNS = [
+  // Double-episode files. The second episode number MUST be preceded by an "E",
+  // so an episode title like "3:10 to Crazytown" (a bare number after a dash)
+  // does not match. Covers "S06E01-E02", "S07E12-E13" (dash), "S01E01 to E02",
+  // and "S06E21E22" (adjacent, no separator).
+  /\bs[\s._-]*(\d{1,2})[\s._-]*e[\s._-]*(\d{1,3})\s*(?:-|\u2013)\s*e[\s._-]*(\d{1,3})\b/i,
+  /\bs[\s._-]*(\d{1,2})[\s._-]*e[\s._-]*(\d{1,3})\s+to\s+e?[\s._-]*(\d{1,3})\b/i,
+  /\bs[\s._-]*(\d{1,2})e[\s._-]*(\d{1,3})e[\s._-]*(\d{1,3})\b/i,
+];
 const EPISODE_PATTERNS = [
-  // Double-episode files: "S06E01-E02", "S07E12-E13", "S06E21E22" -> episodes 1 and 2
-  /\bs[\s._-]*(\d{1,2})[\s._-]*e[\s._-]*(\d{1,3})\s*(?:-|\u2013|to)\s*e?[\s._-]*(\d{1,3})\b/i,
+  ...DOUBLE_EPISODE_PATTERNS,
   /(?:s|season|temporada|staffel|serie)[\s._-]*(\d{1,2})[\s._-]*(?:e|ep|episodio|episode|epi|capitulo|cap|chapter)[\s._-]*(\d{1,3})/i,
   /\bs[\s._-]*(\d{1,2})[\s._-]+e[\s._-]*(\d{1,3})/i,
   /\b(\d{1,2})[\s._-]?x[\s._-]?(\d{2,3})\b/i,
@@ -241,15 +249,17 @@ function episodeOf(name, parentDir = '') {
 
 /** Like episodeOf but returns every episode a file covers (double episodes -> [ep1, ep2]). */
 function episodesOf(name, parentDir = '') {
-  const m = name.match(EPISODE_PATTERNS[0]);
-  if (m) {
-    const season = Number(m[1]);
-    let a = Number(m[2]), b = Number(m[3]);
-    if (a > b) [a, b] = [b, a];
-    if (b - a + 1 > 5) return [{ season, episode: a, raw: m[0] }]; // implausible range -> first ep only
-    const out = [];
-    for (let n = a; n <= b; n++) out.push({ season, episode: n, raw: m[0] });
-    return out;
+  for (const re of DOUBLE_EPISODE_PATTERNS) {
+    const m = name.match(re);
+    if (m) {
+      const season = Number(m[1]);
+      let a = Number(m[2]), b = Number(m[3]);
+      if (a > b) [a, b] = [b, a];
+      if (b - a + 1 > 5) return [{ season, episode: a, raw: m[0] }]; // implausible range -> first ep only
+      const out = [];
+      for (let n = a; n <= b; n++) out.push({ season, episode: n, raw: m[0] });
+      return out;
+    }
   }
   const ep = episodeOf(name, parentDir);
   return ep ? [ep] : [];
