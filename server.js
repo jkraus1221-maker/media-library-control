@@ -169,14 +169,18 @@ async function fetchSubtitles(libraryType = null) {
     return { triggered: 0, matched: 0, skipped: 0, errors: [`Could not reach Bazarr: ${err.message}`] };
   }
   
-  // Filter items by library type if specified, and only those missing subtitles
-  let items = state.result.items.filter((i) => i.missingLanguages.length > 0);
+  // Filter items by library type if specified.
+  // Target: items missing subtitles OR items with untagged subtitle files
+  // (untagged files can't be counted as coverage — re-fetch so Bazarr
+  // downloads properly-tagged replacements).
+  let items = state.result.items.filter((i) => i.missingLanguages.length > 0 || i.hasUntaggedSubtitles);
   if (libraryType) {
     const libType = libraryType === 'show' ? 'show' : 'movie';
     items = items.filter((i) => i.libraryType === libType);
   }
   
-  noteProgress({ phase: 'bazarr', message: `Matching ${items.length} item(s) against Bazarr…` });
+  const untaggedCount = items.filter((i) => i.hasUntaggedSubtitles && i.missingLanguages.length === 0).length;
+  noteProgress({ phase: 'bazarr', message: `Matching ${items.length} item(s) against Bazarr (${untaggedCount} with untagged subs)…` });
   
   let triggered = 0, matched = 0, skipped = 0;
   const errors = [];
