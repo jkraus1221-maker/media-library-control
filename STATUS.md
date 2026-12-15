@@ -292,3 +292,50 @@ The "doubles" concern is valid but the fix isn't renaming — it's making sure S
 - Rollup previously reported `latestOnDisk: {season: 7, episode: 12}` because `src/scan.js` didn't parse double-episode filenames (`S07E12-E13`).
 - Fixed 2026-12-15: double-episode pattern added to `EPISODE_PATTERNS`; `episodesOf()` emits every episode a file covers; pass 3 writes one item per episode (id suffixed for multi-episode files); sidecar matching accepts any episode of a double file.
 - Verified: Parks and Rec rollup now `latestOnDisk: S07E13`, 125 episodes, 100% coverage; full scan clean (30,353 TV episodes).
+- Follow-up fix (`c1153bd`): the double-episode regex initially false-matched episode *titles* like Action's "S01E05 - 3-10 to Crazytown" as a range (Action showed 28 eps from 26 files). Replaced with three precise patterns that require an `E` before the second episode number (`S01E05-E06`, `S01E05 to E06`, `S01E05E06`); 9/9 parser unit tests pass; rescan confirms Action = 26.
+
+---
+
+## 12. Total Drama merge + renumber (2026-12-15T23:10Z)
+
+**Completed:** The four orphan Total Drama folders merged into one series folder with
+TVDB-correct season numbering; Sonarr and Plex now see a single "Total Drama" show.
+
+### What was wrong
+- Sonarr tracks the whole 2007 franchise as **one series** (id 271, tvdb 83294, 138 eps)
+  but its path pointed only at `Total Drama Island (2007)` → 27/138 files, and the other
+  four folders rolled up as separate "not in Sonarr" shows.
+- The four folders each used per-season `S01E##` numbering, which Sonarr parses as season 1
+  (colliding with Island's S1) — so they could not be added as separate series anyway
+  (and every lookup resolves to the same tvdbId 83294, which Sonarr keys on).
+
+### TVDB/Sonarr season map (verified against Sonarr's episode list for series 271)
+| Old folder | New location | Files |
+|---|---|---|
+| Total Drama Island (2007) | Total Drama/Season 1 (S01 unchanged) | 27 |
+| Total Drama Action | Total Drama/Season 2 (S01→S02) | 26 |
+| Total Drama World Tour | Total Drama/Season 3 (S01→S03) | 26 |
+| Total Drama Revenge of the Island | Total Drama/Season 4 (S01→S04) | 13 |
+| Total Drama All Stars S1+S2 (All-Stars + Pahkitew) | Total Drama/Season 5 (S01→E01-E13, S02→E14-E26) | 26 |
+
+- New naming: `Total Drama - S<nn>E<nn> - <title> <quality>.<ext>`; All Stars S2 episodes
+  renumbered +13 (So, Uh This Is My Team → S05E14, matching Sonarr exactly).
+- 118 files moved in one transaction-style script (`os.rename`, CIFS-safe); script had
+  pre-flight checks (count == 118, no destination collisions, unique SxxExx tokens) and a
+  dry-run mode. Old folders removed after move. `Total Drama Island (2023)` untouched.
+
+### Sonarr actions
+1. `PUT /api/v3/series/271` — path → `/mnt/tv/Total Drama`, seasons 1–5 monitored (S0 specials left unmonitored).
+2. `POST /api/v3/command` RescanSeries → **118 files, 99.2%** of 138.
+
+### Verified results
+- Sonarr per-season file counts match disk exactly: S1 27, S2 26, S3 26, S4 13, S5 26 (118 total).
+- The only episode Sonarr reports missing is **S02E27 "Celebrity Manhunt's TDA Reunion Show"** — genuinely never on the NAS (Action has 26 of 27 official episodes). Left monitored so a search can grab it later.
+- App rollup after fresh scan: single **"Total Drama"** entry, `inSonarr: true`, 118 eps on disk, 87 matched; "not in Sonarr" dropped **8 → 4** (Dragons - Race to the Edge, Justice League Unlimited, Ms Rachel, Specials).
+- Total Drama Island 2023 (series 272) remains separate and correct.
+
+### Next steps
+- Remaining "not in Sonarr" shows: Dragons - Race to the Edge, Justice League Unlimited, Ms Rachel, Specials.
+- Optionally grab the missing Action finale S02E27 via Sonarr search.
+- Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
+- Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
