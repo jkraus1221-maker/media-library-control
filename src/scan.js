@@ -33,6 +33,8 @@ const DEFAULTS = {
 };
 
 const EPISODE_PATTERNS = [
+  // Double-episode files: "S06E01-E02", "S07E12-E13", "S06E21E22" -> episodes 1 and 2
+  /\bs[\s._-]*(\d{1,2})[\s._-]*e[\s._-]*(\d{1,3})\s*(?:-|\u2013|to)\s*e?[\s._-]*(\d{1,3})\b/i,
   /(?:s|season|temporada|staffel|serie)[\s._-]*(\d{1,2})[\s._-]*(?:e|ep|episodio|episode|epi|capitulo|cap|chapter)[\s._-]*(\d{1,3})/i,
   /\bs[\s._-]*(\d{1,2})[\s._-]+e[\s._-]*(\d{1,3})/i,
   /\b(\d{1,2})[\s._-]?x[\s._-]?(\d{2,3})\b/i,
@@ -237,6 +239,22 @@ function episodeOf(name, parentDir = '') {
   return null;
 }
 
+/** Like episodeOf but returns every episode a file covers (double episodes -> [ep1, ep2]). */
+function episodesOf(name, parentDir = '') {
+  const m = name.match(EPISODE_PATTERNS[0]);
+  if (m) {
+    const season = Number(m[1]);
+    let a = Number(m[2]), b = Number(m[3]);
+    if (a > b) [a, b] = [b, a];
+    if (b - a + 1 > 5) return [{ season, episode: a, raw: m[0] }]; // implausible range -> first ep only
+    const out = [];
+    for (let n = a; n <= b; n++) out.push({ season, episode: n, raw: m[0] });
+    return out;
+  }
+  const ep = episodeOf(name, parentDir);
+  return ep ? [ep] : [];
+}
+
 function yearOf(name) {
   const matches = name.match(/\b(19\d{2}|20\d{2})\b/g);
   if (!matches) return null;
@@ -343,6 +361,13 @@ function sidecarMatches(video, subEntries, singleVideoInDir) {
     const key = `s${String(ep.season).padStart(2, '0')}e${String(ep.episode).padStart(3, '0')}`;
     for (const sub of subEntries) if (sub.epKey === key) add(sub);
   }
+  if (!matches.length && ep && ep.episodes) {
+    // Double/multi-episode video: accept a sidecar tagged with ANY of its episodes.
+    for (const e of ep.episodes) {
+      const key = `s${String(e.season).padStart(2, '0')}e${String(e.episode).padStart(3, '0')}`;
+      for (const sub of subEntries) if (sub.epKey === key) add(sub);
+    }
+  }
   // One video in the folder: Plex-style folder sidecars, regardless of file name.
   if (!matches.length && singleVideoInDir) {
     for (const sub of subEntries) add(sub);
@@ -422,7 +447,9 @@ async function scanAll(cfg, opts = {}) {
         const relPath = path.relative(lib.path, video.full);
         const nameNoExt = video.name.replace(/\.[a-z0-9]+$/i, '');
         const parentDir = path.basename(path.dirname(video.full));
-        const ep = episodeOf(nameNoExt, parentDir);
+        const epList = episodesOf(nameNoExt, parentDir);
+        const ep = epList[0] || null;
+        if (ep) ep.episodes = epList;
         const year = yearOf(nameNoExt);
         const show = lib.type === 'show' ? deriveShow(lib, relPath, ep) : null;
         const title = cleanTitle(nameNoExt);
@@ -459,9 +486,12 @@ async function scanAll(cfg, opts = {}) {
     let total = 0, ok = 0, partial = 0, missing = 0;
     const langTally = new Map();
 
-    // Pass 3: build the item records.
+    // Pass 3: build the item records. One item per episode a file covers
+    // (double-episode files like S07E12-E13 produce two records).
     for (const entry of plan) {
       const { video, relPath, ep, year, show, title, sidecars, required, optional } = entry;
+      const epList = ep && ep.episodes && ep.episodes.length ? ep.episodes : [ep];
+      for (const [epIdx, epOrNull] of epList.entries()) {
 
       const subtitles = [];
       for (const sc of sidecars) {
@@ -499,17 +529,20 @@ async function scanAll(cfg, opts = {}) {
         langTally.set(code, t);
       }
 
+      const itemIdBase = itemId(video.full);
+      const id = epOrNull && epList.length > 1 ? `${itemIdBase}-${epOrNull.episode}` : itemIdBase;
+      const epTitle = show && epOrNull ? `${show} S${String(epOrNull.season).padStart(2, '0')}E${String(epOrNull.episode).padStart(2, '0')}` : title;
       items.push({
-          id: itemId(video.full),
+          id,
           library: lib.name,
           libraryType: lib.type,
-          type: ep ? 'episode' : 'movie',
+          type: epOrNull ? 'episode' : 'movie',
           show,
-          title: show && ep ? `${show} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}` : title,
-          displayTitle: show && ep ? `${show} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}` : title,
+          title: epTitle,
+          displayTitle: epTitle,
           year,
-          season: ep ? ep.season : null,
-          episode: ep ? ep.episode : null,
+          season: epOrNull ? epOrNull.season : null,
+          episode: epOrNull ? epOrNull.episode : null,
           path: video.full,
           relPath,
           filename: video.name,
@@ -526,6 +559,7 @@ async function scanAll(cfg, opts = {}) {
           hasUntaggedSubtitles: subtitles.some((s) => s.untagged),
           status,
         });
+      }
     }
 
     const orphanSubs = [...byDir.values()].flatMap((b) => b.subs)
