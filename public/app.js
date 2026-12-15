@@ -36,6 +36,7 @@ function showTab(name) {
 function renderSummary() {
   const s = state.summary;
   const box = $('#summary');
+  if (!box) return; // Element doesn't exist, skip
   if (!s) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
   const cards = [];
   cards.push(`
@@ -605,6 +606,7 @@ function pollScanProgress() {
 /* ---------- *arr ---------- */
 async function renderArrStatus() {
   const box = $('#arr-status');
+  if (!box) return; // Element doesn't exist, skip
   try {
     const s = await api('/api/arr/status');
     if (!s.enabled) { box.textContent = '*arr integration is disabled in config.json'; return; }
