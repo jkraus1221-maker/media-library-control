@@ -416,9 +416,13 @@ server.listen(port, host, async () => {
   if (cfg.downloader.dryRun !== false) {
     console.log('Downloader is in DRY RUN mode (downloader.dryRun: true). Set it to false to actually invoke it.');
   }
-  await rescan();
-  const s = state.result && state.result.summary;
-  if (s) console.log(`First scan: ${s.ok}/${s.total} covered (${s.coveragePct}%), ${s.missing} missing everything, ${s.partial} partial`);
+  // Start scan in background so server responds immediately
+  rescan().then(() => {
+    const s = state.result && state.result.summary;
+    if (s) console.log(`First scan: ${s.ok}/${s.total} covered (${s.coveragePct}%), ${s.missing} missing everything, ${s.partial} partial`);
+  }).catch(err => {
+    console.error(`Background scan failed: ${err.message}`);
+  });
   if (db) {
     const st = dbStore.dbStats(db);
     const trend = dbStore.coverageTrend(db);
