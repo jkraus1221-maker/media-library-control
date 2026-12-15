@@ -5,6 +5,7 @@ const state = {
   summary: null,
   warnings: [],
   scanning: false,
+  schedule: null,
   languages: {},
   tab: 'dashboard',
   lists: {
@@ -60,6 +61,72 @@ function renderSummary() {
       </div>`);
   }
   box.innerHTML = cards.join('');
+}
+
+
+/* ---------- auto-sync schedule ---------- */
+function renderSchedule() {
+  const s = state.schedule;
+  const statusEl = $('#sched-status');
+  if (!statusEl) return;
+  const enabledEl = $('#sched-enabled');
+  const intervalEl = $('#sched-interval');
+  if (!enabledEl || !intervalEl) return;
+  if (!s) { statusEl.textContent = 'schedule state unavailable'; return; }
+  enabledEl.checked = s.enabled === true;
+  if ([...intervalEl.options].some((o) => Number(o.value) === Number(s.intervalHours))) {
+    intervalEl.value = String(s.intervalHours);
+  }
+  const parts = [];
+  parts.push(s.enabled ? `enabled — every ${s.intervalHours}h` : 'disabled');
+  if (s.lastRunAt) {
+    const last = new Date(s.lastRunAt);
+    parts.push(`last run ${last.toLocaleString()}`);
+    if (s.lastResult) {
+      if (s.lastResult.error) parts.push(`<span class="bad">last run failed: ${esc(s.lastResult.error)}</span>`);
+      else parts.push(`last run triggered ${s.lastResult.triggered} subtitle fetch(es), coverage ${s.lastResult.coveragePct}%`);
+    }
+  } else {
+    parts.push('has not run yet');
+  }
+  statusEl.innerHTML = parts.join(' · ');
+}
+
+async function saveSchedule() {
+  const enabled = $('#sched-enabled').checked;
+  const intervalHours = Number($('#sched-interval').value);
+  const statusEl = $('#sched-status');
+  try {
+    const res = await api('/api/schedule', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, intervalHours }),
+    });
+    state.schedule = res;
+    renderSchedule();
+    statusEl.innerHTML = `<span class="good">saved — ${res.enabled ? `auto-sync every ${res.intervalHours}h` : 'auto-sync disabled'}</span>`;
+  } catch (err) {
+    statusEl.innerHTML = `<span class="bad">save failed: ${esc(err.message)}</span>`;
+  }
+}
+
+async function runSyncNow() {
+  const statusEl = $('#sched-status');
+  const btn = $('#sched-run-now');
+  btn.disabled = true;
+  btn.textContent = 'Syncing…';
+  try {
+    const res = await api('/api/schedule/run', { method: 'POST' });
+    if (res.error) {
+      statusEl.innerHTML = `<span class="bad">${esc(res.error)}</span>`;
+    } else {
+      statusEl.innerHTML = '<span class="muted">sync started — watch the Status panel below for progress</span>';
+    }
+  } catch (err) {
+    statusEl.innerHTML = `<span class="bad">run failed: ${esc(err.message)}</span>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run sync now';
+  }
 }
 
 /* ---------- item lists (movies / tv) ---------- */
@@ -463,10 +530,12 @@ async function loadState() {
   state.summary = data.summary;
   state.warnings = data.warnings || [];
   state.scanning = data.scanning;
+  if (data.schedule) state.schedule = data.schedule;
   fillLanguageSelects(data.summary);
   renderLibraries(data.libraries);
   renderSummary();
   renderWarnings();
+  renderSchedule();
   const scanMeta = $('#scan-meta');
   if (scanMeta) {
     scanMeta.textContent = data.lastScanAt
@@ -796,6 +865,10 @@ function wire() {
 
   $('#rescan-movies').addEventListener('click', rescanMovies);
   $('#rescan-tv').addEventListener('click', rescanTv);
+  const schedSave = $('#sched-save');
+  if (schedSave) schedSave.addEventListener('click', saveSchedule);
+  const schedRun = $('#sched-run-now');
+  if (schedRun) schedRun.addEventListener('click', runSyncNow);
   $('#add-lib').addEventListener('click', addLibrary);
   $('#arr-lookup').addEventListener('click', arrLookup);
   $('#arr-lookup-term').addEventListener('keydown', (e) => { if (e.key === 'Enter') arrLookup(); });

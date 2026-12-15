@@ -29,7 +29,7 @@ const DEFAULTS = {
   keepScans: 30,
   reportsDir: 'reports',
   server: { host: '127.0.0.1', port: 4311 },
-  downloader: { command: '', dryRun: true },
+  schedule: { enabled: false, intervalHours: 12 },
 };
 
 const EPISODE_PATTERNS = [
@@ -74,7 +74,11 @@ function loadConfig(configPath) {
   cfg.database = cfg.database ? path.resolve(root, cfg.database) : null;
   cfg.reportsDir = path.resolve(root, cfg.reportsDir);
   cfg.server = { ...DEFAULTS.server, ...(raw.server || {}) };
-  cfg.downloader = { ...DEFAULTS.downloader, ...(raw.downloader || {}) };
+  const sched = { ...DEFAULTS.schedule, ...(raw.schedule || {}) };
+  const h = Number(sched.intervalHours);
+  sched.intervalHours = Number.isFinite(h) && h >= 1 && h <= 720 ? h : DEFAULTS.schedule.intervalHours;
+  sched.enabled = sched.enabled === true;
+  cfg.schedule = sched;
 
   const defaultRequired = resolveLangList(raw.requiredLanguages || DEFAULTS.requiredLanguages);
   const defaultOptional = resolveLangList(raw.optionalLanguages);
@@ -162,7 +166,7 @@ function saveConfig(cfg) {
     keepScans: cfg.keepScans,
     reportsDir: smartRel(cfg.reportsDir),
     server: cfg.server,
-    downloader: cfg.downloader,
+    schedule: cfg.schedule,
   };
   fs.writeFileSync(cfg.configPath, JSON.stringify(raw, null, 2) + '\n');
   return cfg.configPath;

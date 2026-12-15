@@ -44,6 +44,66 @@ function noteProgress(p) {
   console.log(`  … ${p.message}`);
 }
 
+/* ---------- auto-sync schedule ---------- */
+let schedulerTimer = null;
+let lastScheduledSyncAt = null;
+let lastScheduledSyncResult = null;
+
+function scheduleInfo() {
+  const sched = cfg.schedule || {};
+  return {
+    enabled: sched.enabled === true,
+    intervalHours: Number(sched.intervalHours) || 12,
+    lastRunAt: lastScheduledSyncAt,
+    lastResult: lastScheduledSyncResult,
+    nextRunAt: schedulerTimer ? new Date(Date.now() + (Number(sched.intervalHours) || 12) * 3600000).toISOString() : null,
+  };
+}
+
+async function runScheduledSync() {
+  if (state.scanning) {
+    console.log('  … scheduled sync skipped: a scan is already running');
+    return;
+  }
+  const startedAt = new Date().toISOString();
+  noteProgress({ phase: 'schedule', message: 'Scheduled sync started' });
+  try {
+    await rescan();
+    let fetchResult = null;
+    if (bazarrInfo.enabled) {
+      fetchResult = await fetchSubtitles();
+      if (fetchResult.triggered > 0) {
+        noteProgress({ phase: 'schedule', message: 'Re-scanning after scheduled subtitle fetch…' });
+        await rescan();
+      }
+    }
+    lastScheduledSyncAt = startedAt;
+    lastScheduledSyncResult = {
+      at: startedAt,
+      triggered: fetchResult ? fetchResult.triggered : 0,
+      matched: fetchResult ? fetchResult.matched : 0,
+      skipped: fetchResult ? fetchResult.skipped : 0,
+      errors: fetchResult ? fetchResult.errors.length : 0,
+      coveragePct: state.result ? state.result.summary.coveragePct : null,
+    };
+    noteProgress({ phase: 'schedule', message: `Scheduled sync done: ${lastScheduledSyncResult.triggered} subtitle fetches triggered, coverage ${lastScheduledSyncResult.coveragePct}%` });
+  } catch (err) {
+    lastScheduledSyncAt = startedAt;
+    lastScheduledSyncResult = { at: startedAt, error: err.message };
+    noteProgress({ phase: 'schedule', message: `Scheduled sync failed: ${err.message}` });
+  }
+}
+
+function startScheduler() {
+  if (schedulerTimer) { clearInterval(schedulerTimer); schedulerTimer = null; }
+  const sched = cfg.schedule || {};
+  if (sched.enabled !== true) return;
+  const hours = Number(sched.intervalHours) || 12;
+  schedulerTimer = setInterval(runScheduledSync, hours * 3600000);
+  if (schedulerTimer.unref) schedulerTimer.unref();
+  console.log(`Auto-sync scheduled: every ${hours} hour(s) (first run in ${hours}h)`);
+}
+
 async function rescan(libraryType = null) {
   if (state.scanning) return state.result;
   state.scanning = true;
@@ -239,6 +299,7 @@ const server = http.createServer(async (req, res) => {
         libraries: publicConfig().libraries,
         warnings: state.result ? state.result.warnings : [],
         summary: state.result ? state.result.summary : null,
+        schedule: scheduleInfo(),
       });
     }
 
@@ -299,6 +360,38 @@ const server = http.createServer(async (req, res) => {
         warnings: state.result ? state.result.warnings : [],
         fetch: fetchResult,
       });
+    }
+
+    if (p === '/api/schedule' && req.method === 'GET') {
+      return send(res, 200, scheduleInfo());
+    }
+
+    if (p === '/api/schedule' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.enabled !== 'boolean' && body.intervalHours === undefined) {
+        return send(res, 400, { error: 'enabled (boolean) or intervalHours (number) required' });
+      }
+      cfg.schedule = cfg.schedule || {};
+      if (typeof body.enabled === 'boolean') cfg.schedule.enabled = body.enabled;
+      if (body.intervalHours !== undefined) {
+        const h = Number(body.intervalHours);
+        if (!Number.isFinite(h) || h < 1 || h > 720) return send(res, 400, { error: 'intervalHours must be 1-720' });
+        cfg.schedule.intervalHours = h;
+      }
+      try {
+        saveConfig(cfg);
+      } catch (err) {
+        return send(res, 500, { error: `Could not save config: ${err.message}` });
+      }
+      startScheduler();
+      console.log(`Schedule updated: enabled=${cfg.schedule.enabled} every ${cfg.schedule.intervalHours}h`);
+      return send(res, 200, scheduleInfo());
+    }
+
+    if (p === '/api/schedule/run' && req.method === 'POST') {
+      if (state.scanning) return send(res, 409, { error: 'A scan is already running' });
+      runScheduledSync();
+      return send(res, 202, { started: true });
     }
 
     if (p === '/api/items') {
@@ -450,6 +543,7 @@ server.listen(port, host, async () => {
   console.log(`Config: ${cfg.configPath}`);
   for (const lib of cfg.libraries) console.log(`  library "${lib.name}" -> ${lib.path} (requires ${lib.requiredLanguages.map(displayName).join(', ')})`);
   // Start scan in background so server responds immediately
+  startScheduler();
   rescan().then(() => {
     const s = state.result && state.result.summary;
     if (s) console.log(`First scan: ${s.ok}/${s.total} covered (${s.coveragePct}%), ${s.missing} missing everything, ${s.partial} partial`);
