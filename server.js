@@ -52,6 +52,25 @@ let state = {
   liveCoverage: null,  // Live coverage during scan
 };
 
+// Bazarr fetch progress tracking (Bazarr has no queue API — the wanted lists
+// are the signal: items leave "wanted" once their subtitles are downloaded).
+let bazarrProgress = {
+  active: false,
+  startedAt: null,
+  total: 0,
+  triggered: 0,
+  matched: 0,
+  errors: 0,
+  wantedMoviesBefore: null,
+  wantedEpisodesBefore: null,
+  lastPollAt: null,
+  wantedMoviesNow: null,
+  wantedEpisodesNow: null,
+  notInBazarr: [],
+  notInBazarrTotal: 0,
+  stablePolls: 0,   // consecutive polls with no change in wanted counts
+};
+
 function noteProgress(p) {
   state.progress = p;
   state.log.push(`${new Date().toLocaleTimeString()} ${p.message}`);
@@ -179,10 +198,46 @@ async function rescan(libraryType = null) {
 }
 
 
+async function bazarrWantedTotals() {
+  try {
+    const [mv, ep] = await Promise.all([bazarr.wantedMovies(), bazarr.wantedEpisodes()]);
+    return {
+      movies: Array.isArray(mv) ? mv.length : (mv && mv.total) || 0,
+      episodes: Array.isArray(ep) ? ep.length : (ep && ep.total) || 0,
+    };
+  } catch (err) {
+    logError('EBAZ002', err.message, { stage: 'wantedTotals' });
+    return null;
+  }
+}
+
+/** Poll Bazarr's wanted lists to show fetch progress while downloads are in flight. */
+async function pollBazarrProgress() {
+  if (!bazarrProgress.active || !bazarrInfo.enabled) return;
+  const totals = await bazarrWantedTotals();
+  if (!totals) return;
+  const prevMovies = bazarrProgress.wantedMoviesNow;
+  const prevEpisodes = bazarrProgress.wantedEpisodesNow;
+  bazarrProgress.wantedMoviesNow = totals.movies;
+  bazarrProgress.wantedEpisodesNow = totals.episodes;
+  bazarrProgress.lastPollAt = new Date().toISOString();
+  const resolved = (bazarrProgress.wantedMoviesBefore !== null ? bazarrProgress.wantedMoviesBefore - totals.movies : 0)
+    + (bazarrProgress.wantedEpisodesBefore !== null ? bazarrProgress.wantedEpisodesBefore - totals.episodes : 0);
+  console.log(`  … Bazarr: wanted movies ${totals.movies} (was ${bazarrProgress.wantedMoviesBefore ?? '?'}) · wanted episodes ${totals.episodes} (was ${bazarrProgress.wantedEpisodesBefore ?? '?'}) · ~${resolved} resolved since fetch start`);
+  // Mark the fetch complete once the wanted counts stop moving (Bazarr is
+  // still downloading, but our tracking window is done).
+  if (prevMovies !== null && prevMovies === totals.movies && prevEpisodes === totals.episodes) {
+    bazarrProgress.stablePolls++;
+    if (bazarrProgress.stablePolls >= 2) bazarrProgress.active = false;
+  } else {
+    bazarrProgress.stablePolls = 0;
+  }
+}
+
 /**
  * Trigger Bazarr to fetch missing subtitles for library items.
  * Builds an index of Bazarr's wanted lists, matches our items, and triggers downloads.
- * Returns { triggered, matched, skipped, errors }.
+ * Returns { triggered, matched, skipped, errors, notInBazarr }.
  */
 async function fetchSubtitles(libraryType = null) {
   if (!bazarrInfo.enabled) {
@@ -195,6 +250,23 @@ async function fetchSubtitles(libraryType = null) {
   }
   
   noteProgress({ phase: 'bazarr', message: 'Building Bazarr index…' });
+
+  // Snapshot the wanted lists before triggering — their shrinkage is our progress signal.
+  const wantedBefore = await bazarrWantedTotals();
+  bazarrProgress = {
+    active: true,
+    startedAt: new Date().toISOString(),
+    total: 0,
+    triggered: 0,
+    matched: 0,
+    errors: 0,
+    wantedMoviesBefore: wantedBefore ? wantedBefore.movies : null,
+    wantedEpisodesBefore: wantedBefore ? wantedBefore.episodes : null,
+    lastPollAt: null,
+    wantedMoviesNow: null,
+    wantedEpisodesNow: null,
+    stablePolls: 0,
+  };
   
   let index;
   try {
@@ -219,6 +291,7 @@ async function fetchSubtitles(libraryType = null) {
   
   let triggered = 0, matched = 0, skipped = 0;
   const errors = [];
+  const notInBazarr = [];
   const CONCURRENCY = 10;
   
   for (let i = 0; i < items.length; i += CONCURRENCY) {
@@ -227,6 +300,14 @@ async function fetchSubtitles(libraryType = null) {
       const match = bazarr.matchItem(index, item);
       if (!match.matched) {
         skipped++;
+        notInBazarr.push({
+          id: item.id,
+          title: item.title || item.displayTitle,
+          library: item.library,
+          libraryType: item.libraryType,
+          year: item.year || null,
+          reason: 'no matching record in Bazarr wanted lists',
+        });
         return;
       }
       matched++;
@@ -249,12 +330,28 @@ async function fetchSubtitles(libraryType = null) {
     }));
     
     const done = Math.min(i + CONCURRENCY, items.length);
+    bazarrProgress.total = items.length;
+    bazarrProgress.triggered = triggered;
+    bazarrProgress.matched = matched;
+    bazarrProgress.errors = errors.length;
     noteProgress({ phase: 'bazarr', message: `Triggered ${triggered}/${done} subtitle downloads…` });
   }
   
   noteProgress({ phase: 'bazarr', message: `Done: ${triggered} triggered, ${skipped} not in Bazarr, ${errors.length} errors` });
+  // Leave tracking active so the wanted-list poller can watch Bazarr drain the queue.
+  bazarrProgress.total = items.length;
+  bazarrProgress.triggered = triggered;
+  bazarrProgress.matched = matched;
+  bazarrProgress.errors = errors.length;
+  bazarrProgress.notInBazarr = notInBazarr.slice(0, 200);
+  bazarrProgress.notInBazarrTotal = notInBazarr.length;
   
-  return { triggered, matched, skipped, errors: errors.slice(0, 20) };
+  return {
+    triggered, matched, skipped,
+    errors: errors.slice(0, 20),
+    notInBazarr: notInBazarr.slice(0, 200),
+    notInBazarrTotal: notInBazarr.length,
+  };
 }
 
 function send(res, status, body, headers = {}) {
@@ -567,6 +664,11 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         return send(res, 502, { matched: true, app: match.app, record: r, added: false, error: err.message });
       }
+    }
+
+    if (p === '/api/bazarr/progress') {
+      await pollBazarrProgress();
+      return send(res, 200, { ...bazarrProgress, enabled: bazarrInfo.enabled });
     }
 
     if (p === '/api/errors') {

@@ -5,6 +5,7 @@ const state = {
   summary: null,
   warnings: [],
   recentErrors: [],
+  bazarrProgress: null,
   scanning: false,
   schedule: null,
   languages: {},
@@ -72,6 +73,59 @@ function renderSummary() {
 
 
 /* ---------- auto-sync schedule ---------- */
+/* ---------- Bazarr fetch progress ---------- */
+let bazarrPollTimer = null;
+
+function renderBazarrProgress() {
+  const panel = $('#bazarr-progress-panel');
+  if (!panel) return;
+  const p = state.bazarrProgress;
+  if (!p || !p.active) {
+    panel.style.display = 'none';
+    if (bazarrPollTimer) { clearInterval(bazarrPollTimer); bazarrPollTimer = null; }
+    return;
+  }
+  panel.style.display = 'block';
+  const pct = p.total > 0 ? Math.round((p.triggered / p.total) * 100) : 0;
+  const fill = $('#bazarr-progress-fill');
+  if (fill) fill.style.width = `${pct}%`;
+  const text = $('#bazarr-progress-text');
+  if (text) {
+    const parts = [`Triggered ${p.triggered}/${p.total} (${pct}%) · matched ${p.matched} · ${p.errors} error(s)`];
+    if (p.wantedMoviesBefore !== null && p.wantedMoviesNow !== null) {
+      parts.push(`Bazarr wanted movies: ${p.wantedMoviesBefore} → ${p.wantedMoviesNow} (${p.wantedMoviesBefore - p.wantedMoviesNow} resolved)`);
+    }
+    if (p.wantedEpisodesBefore !== null && p.wantedEpisodesNow !== null) {
+      parts.push(`wanted episodes: ${p.wantedEpisodesBefore} → ${p.wantedEpisodesNow} (${p.wantedEpisodesBefore - p.wantedEpisodesNow} resolved)`);
+    }
+    text.textContent = parts.join(' · ');
+  }
+  const nib = $('#bazarr-notinbazarr');
+  if (nib && p.notInBazarr && p.notInBazarr.length) {
+    nib.innerHTML = `<b>${p.notInBazarrTotal} item(s) not in Bazarr</b> (no matching record in its wanted lists): ${p.notInBazarr.slice(0, 10).map((i) => esc(i.title)).join(', ')}${p.notInBazarrTotal > 10 ? ` … and ${p.notInBazarrTotal - 10} more` : ''}`;
+  } else if (nib) {
+    nib.textContent = '';
+  }
+}
+
+async function pollBazarrProgress() {
+  try {
+    const p = await api('/api/bazarr/progress');
+    state.bazarrProgress = p;
+    renderBazarrProgress();
+    if (!p.active && bazarrPollTimer) {
+      clearInterval(bazarrPollTimer);
+      bazarrPollTimer = null;
+    }
+  } catch { /* server unreachable — keep the panel as-is */ }
+}
+
+function startBazarrPolling() {
+  if (bazarrPollTimer) clearInterval(bazarrPollTimer);
+  bazarrPollTimer = setInterval(pollBazarrProgress, 15000);
+  pollBazarrProgress();
+}
+
 function renderSchedule() {
   const s = state.schedule;
   const statusEl = $('#sched-status');
@@ -819,7 +873,12 @@ async function rescanMovies() {
     // Show Bazarr fetch result if any
     if (res.fetch && res.fetch.triggered > 0) {
       statusText.textContent = `Bazarr: triggered ${res.fetch.triggered} subtitle downloads`;
-      statusLog.innerHTML = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched movies.</div>`;
+      let msg = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched movies.</div>`;
+      if (res.fetch.notInBazarrTotal > 0) {
+        msg += `<div class="bad">${res.fetch.notInBazarrTotal} movie(s) not in Bazarr: ${res.fetch.notInBazarr.slice(0, 5).map((i) => esc(i.title)).join(', ')}${res.fetch.notInBazarrTotal > 5 ? ' …' : ''}</div>`;
+      }
+      statusLog.innerHTML = msg;
+      startBazarrPolling();
     } else if (res.fetch && res.fetch.errors.length > 0) {
       statusText.textContent = 'Scan complete';
       statusLog.innerHTML = `<div class="bad">Bazarr errors: ${esc(res.fetch.errors.slice(0, 3).join('; '))}</div>`;
@@ -855,7 +914,12 @@ async function rescanTv() {
     // Show Bazarr fetch result if any
     if (res.fetch && res.fetch.triggered > 0) {
       statusText.textContent = `Bazarr: triggered ${res.fetch.triggered} subtitle downloads`;
-      statusLog.innerHTML = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched episodes.</div>`;
+      let msg = `<div class="good">Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} matched episodes.</div>`;
+      if (res.fetch.notInBazarrTotal > 0) {
+        msg += `<div class="bad">${res.fetch.notInBazarrTotal} show(s) not in Bazarr: ${res.fetch.notInBazarr.slice(0, 5).map((i) => esc(i.title)).join(', ')}${res.fetch.notInBazarrTotal > 5 ? ' …' : ''}</div>`;
+      }
+      statusLog.innerHTML = msg;
+      startBazarrPolling();
     } else if (res.fetch && res.fetch.errors.length > 0) {
       statusText.textContent = 'Scan complete';
       statusLog.innerHTML = `<div class="bad">Bazarr errors: ${esc(res.fetch.errors.slice(0, 3).join('; '))}</div>`;
