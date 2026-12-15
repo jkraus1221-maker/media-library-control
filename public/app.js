@@ -33,6 +33,7 @@ function showTab(name) {
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
   try { localStorage.setItem('mlc-tab', name); } catch (e) { /* ignore */ }
   if (name === 'movies' || name === 'tv') loadList(name);
+  if (name === 'movies') loadUntagged();
 }
 
 /* ---------- summary ---------- */
@@ -73,6 +74,246 @@ function renderSummary() {
 
 
 /* ---------- auto-sync schedule ---------- */
+/* ---------- Untagged subtitles ---------- */
+let untaggedState = { page: 0, total: 0, items: [] };
+
+async function loadUntagged() {
+  try {
+    const q = ($('#untagged-q')?.value || '').trim();
+    const url = `/api/untagged?limit=500&offset=${untaggedState.page * 500}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+    const data = await api(url);
+    untaggedState.items = data.items || [];
+    untaggedState.total = data.total || 0;
+    renderUntagged();
+  } catch (err) {
+    const meta = $('#untagged-meta');
+    if (meta) meta.textContent = `Error: ${err.message}`;
+  }
+}
+
+function renderUntagged() {
+  const meta = $('#untagged-meta');
+  const tbody = $('#untagged-table tbody');
+  if (!meta || !tbody) return;
+  meta.textContent = `${untaggedState.total} movie(s) with untagged subtitles`;
+  tbody.innerHTML = untaggedState.items.map((i) => `
+    <tr>
+      <td>${esc(i.title)}</td>
+      <td>${i.year || '—'}</td>
+      <td>${esc(i.library)}</td>
+      <td class="muted small">${(i.untaggedFiles || []).map((f) => `<span class="mono">${esc(f)}</span>`).join(', ')}</td>
+    </tr>
+  `).join('');
+  const info = $('#untagged-page-info');
+  if (info) info.textContent = `Page ${untaggedState.page + 1} of ${Math.max(1, Math.ceil(untaggedState.total / 500))}`;
+}
+
+async function fixUntagged() {
+  const out = $('#untagged-fetch-out');
+  if (out) out.textContent = 'Triggering Bazarr…';
+  try {
+    const res = await api('/api/scan', {
+      method: 'POST',
+      body: JSON.stringify({ libraryType: 'movie', fetchSubtitles: true, onlyUntagged: true }),
+    });
+    if (res.fetch && res.fetch.triggered > 0) {
+      if (out) out.textContent = `✓ Triggered ${res.fetch.triggered} downloads for ${res.fetch.matched} movies`;
+      startBazarrPolling();
+    } else if (res.fetch && res.fetch.errors.length) {
+      if (out) out.textContent = `Error: ${res.fetch.errors[0]}`;
+    } else {
+      if (out) out.textContent = 'No untagged movies found to fix';
+    }
+  } catch (err) {
+    if (out) out.textContent = `Error: ${err.message}`;
+  }
+}
+
+/* ---------- Find Movies / Find Shows ---------- */
+async function arrSearch(app, term, outEl) {
+  if (!term) { outEl.textContent = 'Type something to search.'; return; }
+  outEl.textContent = `Searching ${app}…`;
+  try {
+    const data = await api(`/api/arr/lookup?app=${app}&term=${encodeURIComponent(term)}`);
+    if (data.enabled === false) { outEl.textContent = '*arr integration is not enabled.'; return; }
+    const results = data.results || [];
+    if (!results.length) { outEl.textContent = 'No matches found.'; return; }
+    if (app === 'sonarr') {
+      // TV: pick a result, then use the Add show form below.
+      outEl.innerHTML = results.map((r, idx) => `
+        <div class="arr-result" style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);">
+          <div style="flex:1;">
+            <div>${esc(r.title)} ${r.year ? `<span class="muted">(${r.year})</span>` : ''}</div>
+          </div>
+          <button class="arr-pick-btn" data-idx="${idx}">Select</button>
+        </div>
+      `).join('');
+      outEl.querySelectorAll('.arr-pick-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          tvPendingShow = results[Number(btn.dataset.idx)];
+          const addBtn = $('#tv-arr-add');
+          if (addBtn) { addBtn.disabled = false; addBtn.textContent = `Add "${tvPendingShow.title}" to Sonarr`; }
+          const out = $('#tv-arr-add-out');
+          if (out) { out.classList.remove('hidden'); out.innerHTML = `Selected: <b>${esc(tvPendingShow.title)}</b>${tvPendingShow.year ? ` (${tvPendingShow.year})` : ''} — choose a root folder and press Add.`; }
+        });
+      });
+      return;
+    }
+    outEl.innerHTML = results.map((r) => `
+      <div class="arr-result" style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);">
+        <div style="flex:1;">
+          <div>${esc(r.title)} ${r.year ? `<span class="muted">(${r.year})</span>` : ''}</div>
+          <div class="muted small mono">${esc(r.path || '—')}</div>
+        </div>
+        <button class="arr-add-btn" data-app="${app}" data-tmdb="${r.tmdbId || ''}" data-title="${esc(r.title)}" data-year="${r.year || ''}">Add</button>
+      </div>
+    `).join('');
+    outEl.querySelectorAll('.arr-add-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Adding…';
+        try {
+          const res = await api('/api/arr/add', {
+            method: 'POST',
+            body: JSON.stringify({
+              app: btn.dataset.app,
+              title: btn.dataset.title,
+              year: btn.dataset.year ? Number(btn.dataset.year) : null,
+              tmdbId: btn.dataset.tmdb ? Number(btn.dataset.tmdb) : null,
+            }),
+          });
+          if (res.error) { btn.textContent = 'Failed'; btn.title = res.error; return; }
+          btn.textContent = '✓ Added';
+        } catch (err) {
+          btn.textContent = 'Error';
+        }
+      });
+    });
+  } catch (err) {
+    outEl.textContent = `Error: ${err.message}`;
+  }
+}
+
+$('#movies-arr-search-btn')?.addEventListener('click', () => arrSearch('radarr', ($('#movies-arr-search')?.value || '').trim(), $('#movies-arr-results')));
+$('#movies-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') arrSearch('radarr', ($('#movies-arr-search')?.value || '').trim(), $('#movies-arr-results')); });
+$('#tv-arr-search-btn')?.addEventListener('click', () => arrSearch('sonarr', ($('#tv-arr-search')?.value || '').trim(), $('#tv-arr-results')));
+$('#tv-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') arrSearch('sonarr', ($('#tv-arr-search')?.value || '').trim(), $('#tv-arr-results')); });
+
+/* Find Shows: root folder + quality profile dropdowns, add-to-Sonarr */
+let tvPendingShow = null;
+
+async function loadSonarrQualityProfiles() {
+  const sel = $('#tv-arr-quality-profile');
+  if (!sel) return;
+  try {
+    const data = await api('/api/arr/qualityprofiles');
+    if (!data.enabled || !(data.profiles || []).length) {
+      sel.innerHTML = '<option value="">No quality profiles</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">Default profile</option>' + data.profiles.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  } catch (err) {
+    sel.innerHTML = '<option value="">Error loading profiles</option>';
+  }
+}
+
+async function loadSonarrRootFolders() {
+  const sel = $('#tv-arr-path');
+  if (!sel) return;
+  try {
+    const data = await api('/api/arr/rootfolders');
+    if (!data.enabled || !(data.folders || []).length) {
+      sel.innerHTML = '<option value="">No Sonarr root folders</option>';
+      return;
+    }
+    sel.innerHTML = data.folders.map((f) => `<option value="${esc(f.path)}">${esc(f.path)}</option>`).join('');
+  } catch (err) {
+    sel.innerHTML = '<option value="">Error loading paths</option>';
+  }
+}
+
+function wireFindShowsAdd() {
+  const btn = $('#tv-arr-add');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    if (!tvPendingShow) return;
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    const out = $('#tv-arr-add-out');
+    try {
+      const res = await api('/api/arr/add', {
+        method: 'POST',
+        body: JSON.stringify({
+          app: 'sonarr',
+          title: tvPendingShow.title,
+          year: tvPendingShow.year ? Number(tvPendingShow.year) : null,
+          tvdbId: tvPendingShow.tvdbId ? Number(tvPendingShow.tvdbId) : null,
+          rootFolderPath: $('#tv-arr-path').value || null,
+          qualityProfileId: $('#tv-arr-quality-profile').value || null,
+          monitored: $('#tv-arr-monitored').checked,
+        }),
+      });
+      if (out) {
+        out.classList.remove('hidden');
+        out.innerHTML = res.error
+          ? `<span class="bad">Add failed: ${esc(res.error)}</span>`
+          : `<span class="good">Added "${esc(tvPendingShow.title)}" to Sonarr.</span>`;
+      }
+      btn.textContent = res.error ? 'Failed' : '✓ Added';
+    } catch (err) {
+      if (out) { out.classList.remove('hidden'); out.innerHTML = `<span class="bad">Add failed: ${esc(err.message)}</span>`; }
+      btn.textContent = 'Failed';
+    }
+    btn.disabled = false;
+  });
+}
+
+/* ---------- Database maintenance ---------- */
+async function loadDbStats() {
+  try {
+    const data = await api('/api/db/stats');
+    const el = $('#db-stats');
+    if (!el) return;
+    if (!data.available) {
+      el.textContent = 'Database not configured';
+      return;
+    }
+    const s = data.stats;
+    el.innerHTML = `${s.scans} scans · ${s.items} item rows · ${s.itemLang} language rows · ${(s.sizeBytes / 1024 / 1024).toFixed(1)} MB`;
+  } catch (err) {
+    const el = $('#db-stats');
+    if (el) el.textContent = `Error: ${err.message}`;
+  }
+}
+
+async function pruneDb() {
+  const out = $('#db-out');
+  const keep = Number($('#db-keep')?.value || 30);
+  if (out) out.textContent = 'Pruning…';
+  try {
+    const res = await api('/api/db/prune', { method: 'POST', body: JSON.stringify({ keep }) });
+    if (out) out.textContent = `✓ Pruned: ${res.before} → ${res.after} scans (kept ${res.kept})`;
+    loadDbStats();
+  } catch (err) {
+    if (out) out.textContent = `Error: ${err.message}`;
+  }
+}
+
+async function vacuumDb() {
+  const out = $('#db-out');
+  if (out) out.textContent = 'Vacuuming (may take a moment)…';
+  try {
+    const res = await api('/api/db/vacuum', { method: 'POST' });
+    if (out) {
+      const saved = (res.savedBytes / 1024 / 1024).toFixed(1);
+      out.textContent = `✓ VACUUM complete: ${(res.beforeBytes / 1024 / 1024).toFixed(1)} → ${(res.afterBytes / 1024 / 1024).toFixed(1)} MB (${saved} MB saved)`;
+    }
+    loadDbStats();
+  } catch (err) {
+    if (out) out.textContent = `Error: ${err.message}`;
+  }
+}
+
 /* ---------- Bazarr fetch progress ---------- */
 let bazarrPollTimer = null;
 
@@ -606,6 +847,7 @@ async function loadHistory() {
 
 async function loadState() {
   const data = await api('/api/state');
+  loadDbStats();
   state.summary = data.summary;
   state.warnings = data.warnings || [];
   state.scanning = data.scanning;
@@ -979,6 +1221,22 @@ function wireList(tab) {
 }
 
 function wire() {
+  /* Untagged tab events */
+  $('#untagged-q')?.addEventListener('input', () => { untaggedState.page = 0; loadUntagged(); });
+  $('#untagged-refresh')?.addEventListener('click', () => loadUntagged());
+  $('#untagged-prev')?.addEventListener('click', () => { if (untaggedState.page > 0) { untaggedState.page--; loadUntagged(); } });
+  $('#untagged-next')?.addEventListener('click', () => { if ((untaggedState.page + 1) * 500 < untaggedState.total) { untaggedState.page++; loadUntagged(); } });
+  $('#untagged-fetch')?.addEventListener('click', fixUntagged);
+
+  /* Database maintenance events */
+  $('#db-prune')?.addEventListener('click', pruneDb);
+  $('#db-vacuum')?.addEventListener('click', vacuumDb);
+
+  /* Find Shows: root folders + quality profiles + add button */
+  loadSonarrRootFolders();
+  loadSonarrQualityProfiles();
+  wireFindShowsAdd();
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => showTab(btn.dataset.tab));
   });

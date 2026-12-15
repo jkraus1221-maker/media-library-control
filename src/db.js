@@ -263,8 +263,10 @@ function dbStats(db) {
   const scans = db.prepare('SELECT COUNT(*) AS n FROM scans').get().n;
   const items = db.prepare('SELECT COUNT(*) AS n FROM items').get().n;
   const downloads = db.prepare('SELECT COUNT(*) AS n FROM downloads').get().n;
+  let itemLang = 0;
+  try { itemLang = db.prepare('SELECT COUNT(*) AS n FROM item_lang').get().n; } catch { /* table optional */ }
   const sizeBytes = fs.existsSync(db.file) ? fs.statSync(db.file).size : 0;
-  return { file: db.file, scans, items, downloads, sizeBytes };
+  return { file: db.file, scans, items, downloads, itemLang, sizeBytes };
 }
 
 module.exports = {

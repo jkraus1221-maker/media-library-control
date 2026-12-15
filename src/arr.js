@@ -94,7 +94,8 @@ async function queue(app) {
 }
 
 async function lookup(app, term) {
-  const res = await arrFetch(app, `/api/v3/movie/lookup?term=${encodeURIComponent(term)}`);
+  const ep = app === 'sonarr' ? '/api/v3/series/lookup' : '/api/v3/movie/lookup';
+  const res = await arrFetch(app, `${ep}?term=${encodeURIComponent(term)}`);
   if (!res.ok) throw new Error(`${app} lookup returned ${res.status}`);
   return res.json();
 }

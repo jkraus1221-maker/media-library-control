@@ -120,6 +120,22 @@
   </section>
 
   <section class="panel">
+    <h2>Database maintenance</h2>
+    <div id="db-stats" class="muted small">Loading…</div>
+    <div class="filters" style="margin-top:8px;">
+      <select id="db-keep">
+        <option value="30">Keep 30 scans</option>
+        <option value="60">Keep 60 scans</option>
+        <option value="100">Keep 100 scans</option>
+        <option value="200">Keep 200 scans</option>
+      </select>
+      <button id="db-prune">Prune old scans</button>
+      <button id="db-vacuum" class="primary">VACUUM (compact)</button>
+    </div>
+    <div id="db-out" class="muted small"></div>
+  </section>
+
+  <section class="panel">
     <h2>Recent errors</h2>
     <div id="recent-errors" class="muted small">Loading…</div>
     <div class="muted small" style="margin-top:8px;">
@@ -132,6 +148,7 @@
 <div class="tab-panel" id="tab-movies">
   <nav class="sub-tabs">
     <button class="sub-tab-btn active" data-subtab="movies-subs">Subtitles</button>
+    <button class="sub-tab-btn" data-subtab="movies-untagged">Untagged Subs</button>
     <button class="sub-tab-btn" data-subtab="movies-find">Find Movies</button>
   </nav>
 
@@ -184,6 +201,38 @@
         <button id="movies-prev">Previous</button>
         <span id="movies-page-info" class="muted"></span>
         <button id="movies-next">Next</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Sub-tab: Untagged Subs -->
+  <div class="sub-tab-panel" id="movies-untagged">
+    <section class="panel">
+      <h2>Untagged subtitles</h2>
+      <p class="muted small">Movies with subtitle files that have no language tag (e.g. <span class="mono">movie.eng.srt</span> vs <span class="mono">movie.srt</span>). Bazarr will re-fetch tagged replacements for these.</p>
+      <div class="filters">
+        <input id="untagged-q" type="search" placeholder="Search title…">
+        <select id="untagged-sort">
+          <option value="title">Sort: title</option>
+          <option value="path">Sort: path</option>
+        </select>
+        <button id="untagged-refresh">Refresh</button>
+      </div>
+      <div id="untagged-meta" class="muted small"></div>
+      <table id="untagged-table">
+        <thead>
+          <tr><th>Title</th><th>Year</th><th>Library</th><th>Untagged files</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div class="pager">
+        <button id="untagged-prev">Previous</button>
+        <span id="untagged-page-info" class="muted"></span>
+        <button id="untagged-next">Next</button>
+      </div>
+      <div class="filters" style="margin-top:12px;">
+        <button id="untagged-fetch" class="primary">Ask Bazarr to fix these</button>
+        <span id="untagged-fetch-out" class="muted small"></span>
       </div>
     </section>
   </div>
@@ -256,12 +305,6 @@
       <h2>Search Sonarr for TV shows</h2>
       <div class="filters">
         <input id="tv-arr-search" type="search" placeholder="Search for a TV show…" style="flex:2 1 400px">
-        <select id="tv-arr-quality">
-          <option value="">Any quality</option>
-          <option value="sd">SD</option>
-          <option value="hd">HD 720p+</option>
-          <option value="uhd">4K 2160p+</option>
-        </select>
         <button id="tv-arr-search-btn" class="primary">Search</button>
       </div>
       <div id="tv-arr-results" class="muted small"></div>
@@ -273,7 +316,7 @@
         <select id="tv-arr-path">
           <option value="">Loading paths…</option>
         </select>
-        <input id="tv-arr-quality-profile" type="text" placeholder="Quality profile (optional)" style="flex:1 1 200px">
+        <select id="tv-arr-quality-profile" style="flex:1 1 200px;"><option value="">Loading profiles…</option></select>
         <label class="check"><input type="checkbox" id="tv-arr-monitored" checked> Monitor show</label>
         <button id="tv-arr-add" class="primary" disabled>Add to Sonarr</button>
       </div>

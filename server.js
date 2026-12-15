@@ -239,7 +239,7 @@ async function pollBazarrProgress() {
  * Builds an index of Bazarr's wanted lists, matches our items, and triggers downloads.
  * Returns { triggered, matched, skipped, errors, notInBazarr }.
  */
-async function fetchSubtitles(libraryType = null) {
+async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   if (!bazarrInfo.enabled) {
     logError('EBAZ001', 'Bazarr integration disabled in config.json');
     return { triggered: 0, matched: 0, skipped: 0, errors: ['Bazarr integration is disabled in config.json'] };
@@ -281,6 +281,7 @@ async function fetchSubtitles(libraryType = null) {
   // (untagged files can't be counted as coverage — re-fetch so Bazarr
   // downloads properly-tagged replacements).
   let items = state.result.items.filter((i) => i.missingLanguages.length > 0 || i.hasUntaggedSubtitles);
+  if (onlyUntagged) items = items.filter((i) => i.hasUntaggedSubtitles);
   if (libraryType) {
     const libType = libraryType === 'show' ? 'show' : 'movie';
     items = items.filter((i) => i.libraryType === libType);
@@ -491,7 +492,7 @@ const server = http.createServer(async (req, res) => {
       // If fetchSubtitles is true, trigger Bazarr to fetch missing subs
       let fetchResult = null;
       if (body.fetchSubtitles) {
-        fetchResult = await fetchSubtitles(body.libraryType);
+        fetchResult = await fetchSubtitles(body.libraryType, body.onlyUntagged === true);
         // Re-scan after fetching to update coverage
         if (fetchResult.triggered > 0) {
           noteProgress({ phase: 'rescan', message: 'Re-scanning after subtitle fetch…' });
@@ -540,6 +541,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/items') {
       if (!state.result) await rescan();
       return send(res, 200, filteredItems(Object.fromEntries(url.searchParams)));
+    }
+
+    if (p.startsWith('/api/item/') && p.endsWith('/history') && req.method === 'GET') {
+      if (!db) return send(res, 200, { available: false, history: [] });
+      const id = p.split('/')[3];
+      const rows = db.prepare(`SELECT s.id, s.started_at, s.coverage_pct, i.status, i.title, i.library
+                               FROM items i JOIN scans s ON s.id = i.scan_id
+                               WHERE i.item_id = ? ORDER BY s.id DESC LIMIT 30`).all(id);
+      return send(res, 200, { available: true, itemId: id, history: rows });
     }
 
     if (p.startsWith('/api/item/') && req.method === 'GET') {
@@ -602,7 +612,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const results = await arr.lookup(app, term);
         const list = Array.isArray(results) ? results : (results && results.records) || [];
-        return send(res, 200, { app, results: list.slice(0, 10).map((r) => ({ id: r.id, title: r.title, year: r.year || null, tmdbId: r.tmdbId || null, path: r.path || null })) });
+        return send(res, 200, { app, results: list.slice(0, 10).map((r) => ({ id: r.id, title: r.title, year: r.year || null, tmdbId: r.tmdbId || null, tvdbId: r.tvdbId || null, path: r.path || null })) });
       } catch (err) {
         return send(res, 502, { error: err.message });
       }
@@ -619,6 +629,28 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { itemId: id, ...match });
     }
 
+    if (p === '/api/arr/qualityprofiles' && req.method === 'GET') {
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false, profiles: [] });
+      try {
+        const up = await arr.arrFetch('sonarr', '/api/v3/qualityprofile');
+        const list = up.ok ? await up.json() : [];
+        return send(res, 200, { enabled: true, profiles: (Array.isArray(list) ? list : []).map((f) => ({ id: f.id, name: f.name })) });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    if (p === '/api/arr/rootfolders' && req.method === 'GET') {
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false, folders: [] });
+      try {
+        const up = await arr.arrFetch('sonarr', '/api/v3/rootfolder');
+        const list = up.ok ? await up.json() : [];
+        return send(res, 200, { enabled: true, folders: (Array.isArray(list) ? list : []).map((f) => ({ id: f.id, path: f.path, freeSpace: f.freeSpace || null })) });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
     if (p === '/api/arr/add' && req.method === 'POST') {
       // Add a lookup result to Radarr/Sonarr (downloads via their own pipeline).
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
@@ -633,6 +665,7 @@ const server = http.createServer(async (req, res) => {
         monitored: body.monitored !== false,
       };
       if (app === 'sonarr') payload.tvdbId = body.tvdbId || null;
+      if (body.qualityProfileId) payload.qualityProfileId = Number(body.qualityProfileId);
       try {
         const res = await arr.arrFetch(app, app === 'radarr' ? '/api/v3/movie' : '/api/v3/series', { method: 'POST', body: JSON.stringify(payload) });
         const text = await res.text();
@@ -666,9 +699,61 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/untagged') {
+      if (!state.result) return send(res, 200, { items: [], total: 0 });
+      let items = state.result.items.filter((i) => i.hasUntaggedSubtitles);
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      if (q) items = items.filter((i) => (i.displayTitle || '').toLowerCase().includes(q) || (i.relPath || '').toLowerCase().includes(q));
+      const limit = Math.min(2000, Math.max(1, Number(url.searchParams.get('limit') || 500)));
+      const offset = Math.max(0, Number(url.searchParams.get('offset') || 0));
+      return send(res, 200, {
+        items: items.slice(offset, offset + limit).map((i) => ({
+          id: i.id, title: i.displayTitle, library: i.library, libraryType: i.libraryType,
+          year: i.year || null, path: i.relPath,
+          untaggedFiles: (i.subtitles || []).filter((s) => s.untagged).map((s) => s.file),
+        })),
+        total: items.length,
+      });
+    }
+
     if (p === '/api/bazarr/progress') {
       await pollBazarrProgress();
       return send(res, 200, { ...bazarrProgress, enabled: bazarrInfo.enabled });
+    }
+
+    if (p === '/api/db/stats') {
+      if (!db) return send(res, 200, { available: false });
+      return send(res, 200, { available: true, stats: dbStore.dbStats(db) });
+    }
+
+    if (p === '/api/db/vacuum' && req.method === 'POST') {
+      if (!db) return send(res, 400, { error: 'No database configured' });
+      try {
+        const before = dbStore.dbStats(db).sizeBytes;
+        db.exec('VACUUM');
+        const after = dbStore.dbStats(db).sizeBytes;
+        console.log(`VACUUM complete: ${(before / 1024 / 1024).toFixed(1)} MB -> ${(after / 1024 / 1024).toFixed(1)} MB`);
+        return send(res, 200, { ok: true, beforeBytes: before, afterBytes: after, savedBytes: before - after });
+      } catch (err) {
+        logError('EDB004', err.message, { stage: 'vacuum' });
+        return send(res, 500, { error: err.message });
+      }
+    }
+
+    if (p === '/api/db/prune' && req.method === 'POST') {
+      if (!db) return send(res, 400, { error: 'No database configured' });
+      const body = await readBody(req);
+      const keep = Math.max(1, Math.min(1000, Number(body.keep) || cfg.keepScans || 30));
+      try {
+        const before = dbStore.dbStats(db).scans;
+        dbStore.pruneScans(db, keep);
+        const after = dbStore.dbStats(db).scans;
+        console.log(`Pruned scans: ${before} -> ${after} (kept ${keep})`);
+        return send(res, 200, { ok: true, before, after, kept: keep });
+      } catch (err) {
+        logError('EDB005', err.message, { stage: 'prune' });
+        return send(res, 500, { error: err.message });
+      }
     }
 
     if (p === '/api/errors') {
