@@ -302,6 +302,32 @@
   <!-- Sub-tab: Find Shows -->
   <div class="sub-tab-panel" id="tv-find">
     <section class="panel">
+      <h2>Show status</h2>
+      <p class="muted small">Every show found on disk, its episode coverage, and what Sonarr says about it. Shows Sonarr tracks but you have nothing of on disk are listed separately.</p>
+      <div class="filters">
+        <input id="shows-q" type="search" placeholder="Search show…">
+        <select id="shows-filter">
+          <option value="all" selected>All shows</option>
+          <option value="missing">Only shows with missing episodes</option>
+          <option value="complete">Only complete shows</option>
+          <option value="notsonarr">Only not in Sonarr</option>
+        </select>
+        <button id="shows-refresh">Refresh</button>
+      </div>
+      <div id="shows-summary" class="muted small"></div>
+      <div id="shows-meta" class="muted small"></div>
+      <table id="shows-table">
+        <thead>
+          <tr>
+            <th>Show</th><th>Episodes on disk</th><th>Coverage</th><th>Missing</th><th>Latest</th><th>Sonarr</th><th title="Episodes Sonarr expects that are not on disk">Missing (Sonarr)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="shows-sonarr-only"></div>
+    </section>
+
+    <section class="panel">
       <h2>Search Sonarr for TV shows</h2>
       <div class="filters">
         <input id="tv-arr-search" type="search" placeholder="Search for a TV show…" style="flex:2 1 400px">

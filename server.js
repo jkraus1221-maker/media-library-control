@@ -618,6 +618,101 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/shows/status') {
+      // Show-level rollup: per-series episodes found on disk + Sonarr's own view.
+      if (!state.result) await rescan();
+      const eps = (state.result.items || []).filter((i) => i.libraryType === 'show' && i.type === 'episode');
+      const groups = new Map();
+      for (const e of eps) {
+        const name = e.show || 'Unknown Show';
+        let g = groups.get(name);
+        if (!g) { g = { show: name, library: e.library, years: new Set(), episodes: 0, ok: 0, partial: 0, missing: 0, seasons: new Set(), latest: null, seasonEps: new Map() }; groups.set(name, g); }
+        g.episodes++;
+        if (e.status === 'ok') g.ok++;
+        else if (e.status === 'partial') g.partial++;
+        else g.missing++;
+        if (e.year) g.years.add(e.year);
+        if (e.season !== null && e.season !== undefined) g.seasons.add(e.season);
+        const s = e.season || 0, n = e.episode || 0;
+        if (!g.latest || s > g.latest.season || (s === g.latest.season && n > g.latest.episode)) g.latest = { season: s, episode: n };
+        if (!g.seasonEps.has(s)) g.seasonEps.set(s, new Set());
+        g.seasonEps.get(s).add(n);
+      }
+      // Sonarr's view of the same shows (series record + wanted/missing episode counts).
+      let sonarrByTitle = new Map();
+      let sonarrError = null;
+      if (arrInfo.enabled) {
+        try {
+          const series = await arr.sonarrSeries();
+          for (const s of series) {
+            const key = (s.title || '').toLowerCase();
+            if (key && !sonarrByTitle.has(key)) {
+              sonarrByTitle.set(key, {
+                id: s.id, title: s.title, year: s.year || null, monitored: s.monitored === true,
+                status: s.status || null, overview: (s.overview || '').slice(0, 300),
+                episodeFileCount: s.statistics && typeof s.statistics.episodeFileCount === 'number' ? s.statistics.episodeFileCount : null,
+                totalEpisodeCount: s.statistics && typeof s.statistics.totalEpisodeCount === 'number' ? s.statistics.totalEpisodeCount : null,
+                seasonCounts: Array.isArray(s.seasons) ? s.seasons.filter((x) => x && typeof x.seasonNumber === 'number' && typeof x.episodeCount === 'number').map((x) => ({ season: x.seasonNumber, episodes: x.episodeCount })) : null,
+                previousAiring: (s.statistics && s.statistics.previousAiring) || null,
+                wanted: null, wantedError: null,
+              });
+            }
+          }
+        } catch (err) { sonarrError = err.message; }
+      }
+      const shows = [];
+      for (const g of groups.values()) {
+        const rec = sonarrByTitle.get(g.show.toLowerCase());
+        // Episodes Sonarr counts in its database that we have no file for on disk.
+        let missingVsSonarr = null;
+        if (rec && rec.totalEpisodeCount !== null && g.episodes > 0) {
+          let sonarrEps = rec.totalEpisodeCount;
+          if (rec.seasonCounts && rec.seasonCounts.length) {
+            sonarrEps = 0;
+            for (const sc of rec.seasonCounts) {
+              const have = g.seasonEps.get(sc.season) ? g.seasonEps.get(sc.season).size : 0;
+              sonarrEps += Math.max(0, sc.episodes - have);
+            }
+          }
+          missingVsSonarr = Math.max(0, sonarrEps - g.episodes);
+        }
+        shows.push({
+          show: g.show, library: g.library,
+          year: g.years.size ? [...g.years][0] : null,
+          seasons: g.seasons.size ? [...g.seasons].sort((a, b) => a - b) : [],
+          episodes: g.episodes, ok: g.ok, partial: g.partial, missing: g.missing,
+          coveragePct: g.episodes ? Math.round((g.ok / g.episodes) * 1000) / 10 : 0,
+          latestOnDisk: g.latest,
+          inSonarr: !!rec, sonarr: rec ? { id: rec.id, year: rec.year, monitored: rec.monitored, status: rec.status, episodeFileCount: rec.episodeFileCount, totalEpisodeCount: rec.totalEpisodeCount, missingVsSonarr } : null,
+        });
+      }
+      // Shows Sonarr tracks that we never found on disk.
+      const found = new Set(shows.map((s) => s.show.toLowerCase()));
+      const onSonarrOnly = [];
+      if (arrInfo.enabled) {
+        for (const rec of sonarrByTitle.values()) {
+          if (!found.has(rec.title.toLowerCase())) {
+            onSonarrOnly.push({ show: rec.title, year: rec.year, onDisk: false, wanted: rec.wanted, totalEpisodeCount: rec.totalEpisodeCount });
+          }
+        }
+      }
+      shows.sort((a, b) => a.show.localeCompare(b.show));
+      return send(res, 200, {
+        generatedAt: new Date().toISOString(),
+        sonarrEnabled: arrInfo.enabled,
+        sonarrError,
+        shows,
+        onSonarrOnly,
+        summary: {
+          shows: shows.length,
+          complete: shows.filter((s) => s.missing === 0 && s.episodes > 0).length,
+          withMissing: shows.filter((s) => s.missing > 0).length,
+          episodes: shows.reduce((n, s) => n + s.episodes, 0),
+          episodesMissing: shows.reduce((n, s) => n + s.missing, 0),
+        },
+      });
+    }
+
     if (p.startsWith('/api/arr/item/') && req.method === 'GET') {
       // Does this library item have a matching record in the owning *arr app?
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });

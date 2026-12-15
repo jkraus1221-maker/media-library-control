@@ -124,4 +124,13 @@ async function findArrRecord(cfg, item) {
   }
 }
 
-module.exports = { init, ownerApp, systemStatus, queue, lookup, findArrRecord, arrFetch, keyFor, arrCfg };
+/** All series in Sonarr, including per-series episodeFile counts. */
+async function sonarrSeries() {
+  const res = await arrFetch('sonarr', '/api/v3/series');
+  if (!res.ok) throw new Error(`sonarr series returned ${res.status}`);
+  const list = await res.json();
+  return Array.isArray(list) ? list : [];
+}
+
+
+module.exports = { init, ownerApp, systemStatus, queue, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };

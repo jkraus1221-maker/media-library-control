@@ -34,6 +34,7 @@ function showTab(name) {
   try { localStorage.setItem('mlc-tab', name); } catch (e) { /* ignore */ }
   if (name === 'movies' || name === 'tv') loadList(name);
   if (name === 'movies') loadUntagged();
+  if (name === 'tv') loadShowStatus();
 }
 
 /* ---------- summary ---------- */
@@ -266,6 +267,75 @@ function wireFindShowsAdd() {
     }
     btn.disabled = false;
   });
+}
+
+/* ---------- Show status (Find Shows tab) ---------- */
+let showsState = { items: [], sonarrOnly: [], q: '', filter: 'all' };
+
+async function loadShowStatus() {
+  const meta = $('#shows-meta');
+  if (meta) meta.textContent = 'Loading show status…';
+  try {
+    const data = await api('/api/shows/status');
+    showsState.items = data.shows || [];
+    showsState.sonarrOnly = data.onSonarrOnly || [];
+    showsState.summary = data.summary || null;
+    if (data.sonarrError) {
+      const s = $('#shows-summary');
+      if (s) s.innerHTML = `<span class="bad">Sonarr error: ${esc(data.sonarrError)}</span>`;
+    }
+    renderShowStatus();
+  } catch (err) {
+    if (meta) meta.textContent = `Error: ${err.message}`;
+  }
+}
+
+function renderShowStatus() {
+  const tbody = $('#shows-table tbody');
+  if (!tbody) return;
+  const q = showsState.q.trim().toLowerCase();
+  let rows = showsState.items.filter((s) => {
+    if (q && !s.show.toLowerCase().includes(q)) return false;
+    if (showsState.filter === 'missing') return s.missing > 0;
+    if (showsState.filter === 'complete') return s.missing === 0 && s.episodes > 0;
+    if (showsState.filter === 'notsonarr') return !s.inSonarr;
+    return true;
+  });
+  const total = rows.length;
+  tbody.innerHTML = rows.map((s) => {
+    const pct = s.coveragePct;
+    const badge = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : 'low';
+    const latest = s.latestOnDisk ? `S${String(s.latestOnDisk.season).padStart(2, '0')}E${String(s.latestOnDisk.episode).padStart(2, '0')}` : '—';
+    const sonarrCell = s.inSonarr
+      ? `<span class="tag good">in Sonarr</span>${s.sonarr && s.sonarr.monitored === false ? ' <span class="tag warn">unmonitored</span>' : ''}`
+      : '<span class="tag warn">not in Sonarr</span>';
+    const wantedCell = s.sonarr && s.sonarr.wanted !== null && s.sonarr.wanted !== undefined
+      ? `${s.sonarr.wanted}`
+      : (s.sonarr && s.sonarr.wantedError ? `<span class="bad" title="${esc(s.sonarr.wantedError)}">error</span>` : '—');
+    return `
+      <tr>
+        <td class="title"><b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
+        <td>${s.episodes}</td>
+        <td><span class="coverage-badge ${badge}">${pct}%</span></td>
+        <td>${s.missing > 0 ? `<span class="bad">${s.missing}</span>` : '<span class="good">0</span>'}</td>
+        <td>${latest}</td>
+        <td>${sonarrCell}</td>
+        <td>${wantedCell}</td>
+      </tr>`;
+  }).join('');
+  const meta = $('#shows-meta');
+  if (meta) meta.textContent = `${total} show(s)${total !== showsState.items.length ? ` (of ${showsState.items.length})` : ''}`;
+  const sum = $('#shows-summary');
+  if (sum && showsState.summary) {
+    const s = showsState.summary;
+    sum.textContent = `${s.shows} shows on disk · ${s.complete} complete · ${s.withMissing} with missing episodes · ${s.episodes} episodes (${s.episodesMissing} missing)`;
+  }
+  const so = $('#shows-sonarr-only');
+  if (so) {
+    so.innerHTML = showsState.sonarrOnly.length
+      ? `<h3>Tracked in Sonarr but not on disk (${showsState.sonarrOnly.length})</h3><ul class="muted small">${showsState.sonarrOnly.slice(0, 200).map((s) => `<li>${esc(s.show)}${s.year ? ` (${s.year})` : ''}${s.wanted ? ` — ${s.wanted} wanted episode(s)` : ''}</li>`).join('')}</ul>`
+      : '';
+  }
 }
 
 /* ---------- Database maintenance ---------- */
@@ -1240,6 +1310,11 @@ function wire() {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => showTab(btn.dataset.tab));
   });
+
+  /* Show status (Find Shows tab) */
+  $('#shows-refresh')?.addEventListener('click', loadShowStatus);
+  $('#shows-q')?.addEventListener('input', () => { showsState.q = $('#shows-q').value; renderShowStatus(); });
+  $('#shows-filter')?.addEventListener('change', () => { showsState.filter = $('#shows-filter').value; renderShowStatus(); });
 
   // Sub-tabs
   document.querySelectorAll('.sub-tab-btn').forEach((btn) => {
