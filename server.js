@@ -638,7 +638,15 @@ const server = http.createServer(async (req, res) => {
         const name = e.show || 'Unknown Show';
         let g = groups.get(name);
         if (!g) { g = { show: name, library: e.library, libraryPath: null, years: new Set(), episodes: 0, ok: 0, partial: 0, missing: 0, seasons: new Set(), latest: null, seasonEps: new Map() }; groups.set(name, g); }
-        if (e.path && !g.libraryPath) g.libraryPath = e.path.replace(/\/[^/]*$/, '');  // strip filename, keep folder
+        if (e.path && !g.libraryPath) {
+          // Extract the show folder name from the file path, e.g.
+          //   /mnt/kraushouse/Plex/TV/Doctor Who/Season 01/file.mp4  ->  "Doctor Who"
+          //   /mnt/kraushouse/Plex/TV/Show (2019)/file.mp4           ->  "Show (2019)"
+          const parts = e.path.split('/').filter(Boolean);
+          let idx = parts.length - 1;               // filename
+          if (/^season\s*\d+/i.test(parts[idx - 1] || '')) idx--;  // skip "Season NN"
+          if (idx >= 1) g.libraryPath = parts[idx - 1];  // the show folder name
+        }
         g.episodes++;
         if (e.status === 'ok') g.ok++;
         else if (e.status === 'partial') g.partial++;
@@ -707,9 +715,8 @@ const server = http.createServer(async (req, res) => {
         let rec = null;
         // Try matching by the Sonarr series path's basename against our folder name
         if (g.libraryPath) {
-          const folderBasename = g.libraryPath.split('/').pop();
           for (const s of sonarrByTitle.values()) {
-            if (s.path && s.path.split('/').pop() === folderBasename) {
+            if (s.path && s.path.split('/').filter(Boolean).pop() === g.libraryPath) {
               rec = s;
               break;
             }
