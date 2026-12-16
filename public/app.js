@@ -318,20 +318,39 @@ async function grabMissing(show, season, btn) {
   const orig = btn.textContent;
   btn.disabled = true;
   btn.textContent = '…';
+  const finish = (text, good, title) => {
+    btn.textContent = text;
+    if (good) btn.classList.add('good');
+    if (title) btn.title = title;
+    setTimeout(() => { btn.disabled = false; btn.textContent = orig; btn.classList.remove('good'); btn.title = ''; }, 4000);
+  };
   try {
+    // 1) Missing episode FILES -> Sonarr EpisodeSearch.
     const res = await api('/api/arr/grab', {
       method: 'POST',
       body: JSON.stringify({ show, season: season !== undefined ? season : null }),
     });
-    if (res.enabled === false) { btn.textContent = 'No *arr'; return; }
-    if (!res.matched) { btn.textContent = 'Not in Sonarr'; btn.title = res.reason || ''; return; }
-    if (res.grabbed === 0) { btn.textContent = res.message || 'Nothing to grab'; }
-    else { btn.textContent = `✓ ${res.grabbed}`; btn.title = res.message || ''; btn.classList.add('good'); }
+    if (res.enabled === false) { finish('No *arr', false, ''); return; }
+    if (res.matched && res.grabbed > 0) {
+      finish(`✓ ${res.grabbed}`, true, res.message || '');
+      return;
+    }
+    // 2) No file gaps (or not in Sonarr) -> missing SUBTITLES -> Bazarr.
+    const bz = await api('/api/bazarr/grab', {
+      method: 'POST',
+      body: JSON.stringify({ show, season: season !== undefined ? season : null }),
+    });
+    if (bz.enabled === false) { finish('Nothing to grab', false, ''); return; }
+    if (bz.grabbed > 0) {
+      finish(`✓ ${bz.grabbed} subs`, true, bz.message || '');
+      return;
+    }
+    finish(bz.message || 'Nothing to grab', false, bz.errors && bz.errors.length ? bz.errors[0] : '');
   } catch (err) {
     btn.textContent = 'Error';
     btn.title = err.message;
+    setTimeout(() => { btn.disabled = false; btn.textContent = orig; btn.title = ''; }, 4000);
   }
-  setTimeout(() => { btn.disabled = false; btn.textContent = orig; btn.classList.remove('good'); btn.title = ''; }, 4000);
 }
 
 function seasonRowHtml(st, showName) {
