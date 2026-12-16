@@ -734,3 +734,13 @@ tr.season-row td.title { padding-left: 22px; font-weight: 400; }
 .btn-sm:hover { background: var(--hover, #262a33); }
 .btn-sm:disabled { opacity: 0.6; cursor: default; }
 .btn-sm.good { border-color: var(--good, #3fb950); color: var(--good, #3fb950); }
+
+/* ---------- dashboard rebuild ---------- */
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+.dash-table { width: 100%; border-collapse: collapse; }
+.dash-table td, .dash-table th { padding: 5px 8px; border-bottom: 1px solid var(--border); font-size: 13px; text-align: left; }
+.dash-table th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.dash-table tr:last-child td { border-bottom: none; }
+details.panel > summary { cursor: pointer; font-size: 15px; margin-bottom: 4px; user-select: none; }
+details.panel[open] > summary { margin-bottom: 12px; }

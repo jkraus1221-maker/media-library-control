@@ -26,34 +26,36 @@
 
 <!-- ============ DASHBOARD ============ -->
 <div class="tab-panel active" id="tab-dashboard">
-  <section class="cards" id="summary"></section>
+  <!-- KPI cards -->
+  <section class="cards" id="dash-kpis"></section>
 
-  <section class="panel" id="arr-panel">
-    <h2>*arr control</h2>
-    <div id="arr-status" class="muted small">checking Sonarr / Radarr / SABnzbd…</div>
-    <div class="filters">
-      <select id="arr-lookup-app">
-        <option value="radarr">Radarr (movies)</option>
-        <option value="sonarr">Sonarr (TV)</option>
-      </select>
-      <input id="arr-lookup-term" type="search" placeholder="Search title to add…">
-      <button id="arr-lookup">Search</button>
-      <select id="arr-queue-app">
-        <option value="sonarr">Sonarr queue</option>
-        <option value="radarr">Radarr queue</option>
-        <option value="sabnzbd">SABnzbd queue</option>
-      </select>
-      <button id="arr-queue-refresh">Refresh queue</button>
+  <!-- Needs attention -->
+  <div class="dash-grid">
+    <section class="panel">
+      <h2>TV — missing files <span class="muted small">· grab from Sonarr</span></h2>
+      <div id="dash-tv-attention" class="muted small">Loading…</div>
+    </section>
+    <section class="panel">
+      <h2>Movies — missing subtitles</h2>
+      <div id="dash-movie-attention" class="muted small">Loading…</div>
+    </section>
+  </div>
+
+  <!-- Downloads -->
+  <section class="panel">
+    <h2>Downloads <span id="dash-arr-status" class="muted small"></span></h2>
+    <div class="filters" style="margin-bottom:8px;">
+      <button id="dash-queue-refresh">Refresh queues</button>
+      <span class="muted small">Sonarr · Radarr · SABnzbd</span>
     </div>
-    <div id="arr-lookup-out" class="handoff hidden"></div>
-    <div id="arr-queue-out" class="hidden"></div>
+    <div id="dash-queues" class="muted small">Loading…</div>
   </section>
 
-
-  <section class="panel" id="schedule-panel">
-    <h2>Auto-sync schedule</h2>
+  <!-- Scanning & automation -->
+  <section class="panel" id="dash-ops">
+    <h2>Scanning &amp; automation</h2>
     <div class="filters">
-      <label class="check"><input type="checkbox" id="sched-enabled"> enable auto-sync</label>
+      <label class="check"><input type="checkbox" id="sched-enabled"> auto-sync</label>
       <select id="sched-interval">
         <option value="1">every hour</option>
         <option value="6">every 6 hours</option>
@@ -62,23 +64,32 @@
         <option value="72">every 3 days</option>
         <option value="168">every week</option>
       </select>
-      <button id="sched-save" class="primary">Save</button>
+      <button id="sched-save">Save</button>
       <button id="sched-run-now">Run sync now</button>
     </div>
-    <div id="sched-status" class="muted small"></div>
-  </section>
-
-  <section class="panel" id="bazarr-progress-panel" style="display:none;">
-    <h2>Bazarr fetch progress</h2>
-    <div class="progress-bar">
-      <div id="bazarr-progress-fill" class="progress-fill" style="width:0%"></div>
+    <div id="sched-status" class="muted small" style="margin-top:8px;"></div>
+    <div id="scan-progress" class="hidden">
+      <div class="progress-bar">
+        <div id="scan-progress-fill" class="progress-fill"></div>
+      </div>
+      <div id="scan-progress-text" class="muted small"></div>
+      <div id="scan-log" class="scan-log"></div>
     </div>
-    <div id="bazarr-progress-text" class="muted small"></div>
-    <div id="bazarr-notinbazarr" class="muted small" style="margin-top:6px;"></div>
+    <div id="bazarr-progress-panel" style="display:none; margin-top:12px;">
+      <h3>Bazarr fetch progress</h3>
+      <div class="progress-bar">
+        <div id="bazarr-progress-fill" class="progress-fill" style="width:0%"></div>
+      </div>
+      <div id="bazarr-progress-text" class="muted small"></div>
+      <div id="bazarr-notinbazarr" class="muted small" style="margin-top:6px;"></div>
+    </div>
   </section>
 
-  <section class="panel">
-    <h2>Connect a folder</h2>
+  <!-- Libraries & maintenance (collapsed by default) -->
+  <details class="panel" id="dash-admin">
+    <summary><b>Libraries, scan history &amp; maintenance</b></summary>
+
+    <h3>Connect a folder</h3>
     <div class="filters">
       <input id="new-path" type="text" placeholder="/mnt/kraushouse/Plex/Movies" style="flex:2 1 340px">
       <input id="new-name" type="text" placeholder="Library name (optional)" style="flex:1 1 180px">
@@ -93,10 +104,8 @@
     </div>
     <div id="lib-list" class="muted small"></div>
     <div id="add-lib-out" class="handoff hidden"></div>
-  </section>
 
-  <section class="panel">
-    <h2>Scan history</h2>
+    <h3>Scan history</h3>
     <div id="history-meta" class="muted small"></div>
     <table id="history">
       <thead>
@@ -105,69 +114,8 @@
       <tbody></tbody>
     </table>
     <div id="history-langs" class="muted small"></div>
-  </section>
 
-  <section class="panel" id="changelog-panel">
-    <h2>Changelog — Dec 15–16, 2026</h2>
-    <p class="muted small">Session work on show-status matching and library fixes. Full details: <span class="mono">STATUS.md</span> §11–16.</p>
-    <div class="filters" style="flex-direction:column; align-items:flex-start; gap:10px; margin-top:8px;">
-      <div>
-        <strong>Show status rollup</strong> <span class="mono muted">(§10)</span><br>
-        <span class="muted small">New <span class="mono">GET /api/shows/status</span> endpoint + "Find Shows" panel: every show on disk with episode coverage and what Sonarr says. Fuzzy title + folder-basename matching cut "not in Sonarr" from 132 → 9.</span>
-      </div>
-      <div>
-        <strong>Double-episode filenames parsed</strong> <span class="mono muted">(§11, cfb8dd7)</span><br>
-        <span class="muted small">Files like <span class="mono">S06E01-E02</span> or <span class="mono">S07E12-E13</span> now count as two episodes each, with one DB row per episode. Fixed two downstream scan crashes.</span>
-      </div>
-      <div>
-        <strong>Parks and Recreation re-registered</strong> <span class="mono muted">(§11, bf13670)</span><br>
-        <span class="muted small">A wrong-series squatter (Special 7) had taken the Parks folder path. Deleted it (files untouched), added Parks as series 314 → 125 files, 100% of tracked episodes.</span>
-      </div>
-      <div>
-        <strong>Double-episode regex false-positive fixed</strong> <span class="mono muted">(c1153bd)</span><br>
-        <span class="muted small">Episode titles like "3:10 to Crazytown" were being read as episode ranges and inflating counts. Patterns now require an <span class="mono">E</span> before the second number; 9/9 unit tests pass.</span>
-      </div>
-      <div>
-        <strong>Total Drama merged + renumbered</strong> <span class="mono muted">(§12, 3b5036c)</span><br>
-        <span class="muted small">Five sub-series folders (all one TVDB series) merged into <span class="mono">Total Drama/Season 1–5</span> (118 files). Sonarr series 271 now 118/138, 99.2%.</span>
-      </div>
-      <div>
-        <strong>Ms Rachel fixed</strong> <span class="mono muted">(§13, 2547c62)</span><br>
-        <span class="muted small">Repointed Sonarr series 298 to the real folder (it pointed at a nonexistent path). Kept unmonitored: disk holds Netflix Order, Sonarr tracks Aired Order. 4 files imported.</span>
-      </div>
-      <div>
-        <strong>Justice League Unlimited merged</strong> <span class="mono muted">(§14, b69b2ed)</span><br>
-        <span class="muted small">JLU is seasons 3–5 of the same TVDB series as Justice League. 39 videos + 39 thumbs merged into <span class="mono">Justice League/Season 3–5</span>. Sonarr now 91/91 aired, 100%.</span>
-      </div>
-      <div>
-        <strong>Dragons: Race to the Edge merged</strong> <span class="mono muted">(§15, 6ab151b)</span><br>
-        <span class="muted small">RTTE is seasons 3–8 of the same TVDB series as Dragons. 78 videos + 78 thumbs merged into <span class="mono">Dragons/Season 3–8</span>. Sonarr now 118/118 aired, 100%.</span>
-      </div>
-      <div>
-        <strong>Phantom "Specials" shows fixed</strong> <span class="mono muted">(§16, fe7ee08)</span><br>
-        <span class="muted small">Code fix in <span class="mono">deriveShow()</span>: extras folders (Specials/Featurettes/Extras/…) no longer spawn their own show entries. 12/12 unit tests pass.</span>
-      </div>
-      <div style="margin-top:4px;">
-        <strong style="color:var(--accent, #4ade80);">Result: "not in Sonarr" 9 → 0.</strong>
-        <span class="muted small">Every show on disk is now matched to Sonarr. Server restarted (pid 3681427), all fixes committed and pushed.</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2>Status</h2>
-    <div id="state-out" class="muted">Loading…</div>
-    <div id="scan-progress" class="hidden">
-      <div class="progress-bar">
-        <div id="scan-progress-fill" class="progress-fill"></div>
-      </div>
-      <div id="scan-progress-text" class="muted small"></div>
-      <div id="scan-log" class="scan-log"></div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2>Database maintenance</h2>
+    <h3>Database maintenance</h3>
     <div id="db-stats" class="muted small">Loading…</div>
     <div class="filters" style="margin-top:8px;">
       <select id="db-keep">
@@ -180,15 +128,13 @@
       <button id="db-vacuum" class="primary">VACUUM (compact)</button>
     </div>
     <div id="db-out" class="muted small"></div>
-  </section>
 
-  <section class="panel">
-    <h2>Recent errors</h2>
+    <h3>Recent errors</h3>
     <div id="recent-errors" class="muted small">Loading…</div>
     <div class="muted small" style="margin-top:8px;">
       Full log: <span class="mono">data/app-errors.log</span> · API: <span class="mono">GET /api/errors</span>
     </div>
-  </section>
+  </details>
 </div>
 
 <!-- ============ MOVIES ============ -->

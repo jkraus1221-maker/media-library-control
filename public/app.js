@@ -35,30 +35,36 @@ function showTab(name) {
   if (name === 'movies' || name === 'tv') loadList(name);
   if (name === 'movies') loadUntagged();
   if (name === 'tv') loadShowStatus();
+  if (name === 'dashboard') loadDashExtras();
 }
 
 /* ---------- summary ---------- */
 function renderSummary() {
   const s = state.summary;
+  const box = $('#dash-kpis');
+  if (!box) return;
   const live = state.liveCoverage;
-  const box = $('#summary');
-  if (!box) return; // Element doesn't exist, skip
-  if (!s && !live) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
-  
-  // Use live coverage if scan is in progress, otherwise use final summary
   const display = state.scanning && live ? live : s;
-  if (!display) { box.innerHTML = '<p class="muted">No scan yet.</p>'; return; }
-  
+  if (!display) { box.innerHTML = '<div class="card"><div class="k">Coverage</div><div class="v muted">No scan yet</div></div>'; return; }
   const cards = [];
   cards.push(`
     <div class="card big">
-      <div class="k">Overall coverage${state.scanning ? ' (live)' : ''}</div>
+      <div class="k">Subtitle coverage${state.scanning ? ' (live)' : ''}</div>
       <div class="v">${display.coveragePct}%</div>
       <div class="meter"><span style="width:${display.coveragePct}%"></span></div>
       <div class="sub">${display.ok} covered · ${display.partial} partial · ${display.missing} none · ${display.total} items</div>
     </div>`);
-  for (const lib of s.libraries) {
-    const langs = Object.entries(lib.byLanguage)
+  const tv = state.showsSummary;
+  if (tv) {
+    cards.push(`
+      <div class="card">
+        <div class="k">TV episodes on disk</div>
+        <div class="v">${tv.episodes}</div>
+        <div class="sub">${tv.complete}/${tv.shows} shows complete · <b class="${tv.episodesMissing ? 'bad' : 'good'}">${tv.episodesMissing}</b> episode(s) missing</div>
+      </div>`);
+  }
+  for (const lib of (s && s.libraries) || []) {
+    const langs = Object.entries(lib.byLanguage || {})
       .map(([code, t]) => `<li>${esc(langName(code))}: <b>${t.present}</b> have / <b class="${t.missing ? 'bad' : 'good'}">${t.missing}</b> missing</li>`)
       .join('');
     cards.push(`
@@ -73,6 +79,91 @@ function renderSummary() {
   box.innerHTML = cards.join('');
 }
 
+/* ---------- dashboard: attention lists + queues ---------- */
+async function loadDashExtras() {
+  loadDashAttention();
+  loadDashQueues();
+}
+
+async function loadDashAttention() {
+  const tvBox = $('#dash-tv-attention');
+  const movieBox = $('#dash-movie-attention');
+  try {
+    const data = await api('/api/shows/status');
+    state.showsSummary = data.summary || null;
+    renderSummary();
+    const rows = (data.shows || [])
+      .filter((s) => s.inSonarr && s.sonarr && typeof s.sonarr.missingVsSonarr === 'number' && s.sonarr.missingVsSonarr > 0)
+      .sort((a, b) => b.sonarr.missingVsSonarr - a.sonarr.missingVsSonarr)
+      .slice(0, 12);
+    if (!tvBox) return;
+    if (!rows.length) {
+      tvBox.innerHTML = '<p class="good">No shows with missing episode files — everything Sonarr tracks is on disk.</p>';
+    } else {
+      tvBox.innerHTML = `<table class="dash-table"><thead><tr><th>Show</th><th>Missing</th><th></th></tr></thead><tbody>` +
+        rows.map((s) => `<tr>
+          <td class="title">${esc(s.show)}${s.year ? ` <span class="muted">(${s.year})</span>` : ''}</td>
+          <td><span class="bad">${s.sonarr.missingVsSonarr}</span></td>
+          <td><button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(s.show).replace(/"/g, '&quot;')}, null, this)" title="Grab ${s.sonarr.missingVsSonarr} missing episode file(s)">Grab</button></td>
+        </tr>`).join('') + '</tbody></table>';
+    }
+  } catch (err) {
+    if (tvBox) tvBox.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+  }
+  try {
+    const data = await api('/api/items?libraryType=movie&status=missing&limit=15&sort=problems');
+    if (!movieBox) return;
+    const items = data.items || [];
+    movieBox.innerHTML = items.length
+      ? `<table class="dash-table"><tbody>` + items.map((i) => `<tr>
+          <td class="title">${esc(i.displayTitle)}${i.year ? ` <span class="muted">(${i.year})</span>` : ''}</td>
+          <td class="bad small">${i.missingLanguages.map((c) => esc(langName(c))).join(', ')}</td>
+        </tr>`).join('') + '</tbody></table>'
+      : '<p class="good">No movies missing subtitles.</p>';
+  } catch (err) {
+    if (movieBox) movieBox.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+  }
+}
+
+async function loadDashQueues() {
+  const box = $('#dash-queues');
+  const statusBox = $('#dash-arr-status');
+  if (!box) return;
+  box.innerHTML = '<p class="muted">Loading queues…</p>';
+  try {
+    const st = await api('/api/arr/status');
+    if (!st.enabled) { box.innerHTML = '<p class="muted">*arr integration is disabled.</p>'; if (statusBox) statusBox.textContent = ''; return; }
+    if (statusBox) {
+      statusBox.innerHTML = Object.entries(st.apps).map(([app, s]) =>
+        `<span class="tag ${s.ok ? 'good' : 'bad'}" title="${s.ok ? 'up' : esc(s.error || 'status ' + s.status)}">${esc(app)}</span>`).join(' ');
+    }
+    const parts = [];
+    for (const app of ['sonarr', 'radarr', 'sabnzbd']) {
+      try {
+        const data = await api(`/api/arr/queue?app=${app}`);
+        let label = '';
+        let rowsHtml = '';
+        if (app === 'sabnzbd') {
+          const q = data.queue || {};
+          label = `SABnzbd — ${esc(q.status || '')} · ${esc(q.speed || '')} · ${esc(q.sizeleft || '')} left`;
+          rowsHtml = (q.slots || []).slice(0, 8).map((s) => `<tr><td>${esc(s.filename || s.name)}</td><td>${esc(s.status)}</td><td>${s.percentage}%</td></tr>`).join('');
+        } else {
+          const recs = data.records || [];
+          label = `${app} queue — ${data.totalRecords || 0} item(s)`;
+          rowsHtml = recs.slice(0, 8).map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('');
+        }
+        parts.push(`<h3>${label}</h3>` + (rowsHtml
+          ? `<table class="dash-table"><tbody>${rowsHtml}</tbody></table>`
+          : '<p class="muted small">empty</p>'));
+      } catch (err) {
+        parts.push(`<h3>${app}</h3><p class="bad small">${esc(err.message)}</p>`);
+      }
+    }
+    box.innerHTML = parts.join('');
+  } catch (err) {
+    box.innerHTML = `<span class="bad">Queue failed: ${esc(err.message)}</span>`;
+  }
+}
 
 /* ---------- auto-sync schedule ---------- */
 /* ---------- Untagged subtitles ---------- */
@@ -1017,6 +1108,7 @@ async function loadState() {
   renderWarnings();
   renderRecentErrors(data.recentErrors || []);
   renderSchedule();
+  loadDashExtras();
   const scanMeta = $('#scan-meta');
   if (scanMeta) {
     scanMeta.textContent = data.lastScanAt
@@ -1164,78 +1256,6 @@ async function renderArrStatus() {
     ).join(' · ');
   } catch (err) {
     box.textContent = `could not reach *arr apps: ${err.message}`;
-  }
-}
-
-async function arrLookup() {
-  const app = $('#arr-lookup-app').value;
-  const term = $('#arr-lookup-term').value.trim();
-  const out = $('#arr-lookup-out');
-  out.classList.remove('hidden');
-  if (!term) { out.innerHTML = '<p class="bad">Type a title to search.</p>'; return; }
-  out.innerHTML = '<p class="muted">Searching…</p>';
-  try {
-    const data = await api(`/api/arr/lookup?app=${encodeURIComponent(app)}&term=${encodeURIComponent(term)}`);
-    if (data.enabled === false) { out.innerHTML = '<p class="bad">*arr integration is disabled.</p>'; return; }
-    if (!data.results.length) { out.innerHTML = `<p class="muted">No ${esc(app)} results for "${esc(term)}".</p>`; return; }
-    out.innerHTML = `<h3>${esc(app)} results</h3><ul>` + data.results.map((r) => `
-      <li>
-        <b>${esc(r.title)}</b> ${r.year ? `<span class="muted">(${r.year})</span>` : ''}
-        <button class="mini primary" data-app="${esc(app)}" data-title="${esc(r.title)}" data-year="${r.year || ''}" data-tmdb="${r.tmdbId || ''}" data-tvdb="${r.tvdbId || ''}">Add</button>
-      </li>`).join('') + '</ul>';
-    out.querySelectorAll('button.mini').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        btn.textContent = 'Adding…';
-        try {
-          const res = await api('/api/arr/add', {
-            method: 'POST',
-            body: JSON.stringify({
-              app: btn.dataset.app,
-              title: btn.dataset.title,
-              year: btn.dataset.year ? Number(btn.dataset.year) : null,
-              tmdbId: btn.dataset.tmdb ? Number(btn.dataset.tmdb) : null,
-              tvdbId: btn.dataset.tvdb ? Number(btn.dataset.tvdb) : null,
-            }),
-          });
-          if (res.error) { out.insertAdjacentHTML('beforeend', `<p class="bad">Add failed: ${esc(res.error)} ${res.detail ? esc(res.detail) : ''}</p>`); btn.disabled = false; btn.textContent = 'Add'; return; }
-          btn.textContent = 'Added ✓';
-          out.insertAdjacentHTML('beforeend', `<p class="good">Added "<b>${esc(btn.dataset.title)}</b>" to ${esc(btn.dataset.app)}.</p>`);
-        } catch (err) {
-          out.insertAdjacentHTML('beforeend', `<p class="bad">Add failed: ${esc(err.message)}</p>`);
-          btn.disabled = false; btn.textContent = 'Add';
-        }
-      });
-    });
-  } catch (err) {
-    out.innerHTML = `<p class="bad">Lookup failed: ${esc(err.message)}</p>`;
-  }
-}
-
-async function arrQueue() {
-  const app = $('#arr-queue-app').value;
-  const out = $('#arr-queue-out');
-  out.classList.remove('hidden');
-  out.innerHTML = '<p class="muted">Loading queue…</p>';
-  try {
-    const data = await api(`/api/arr/queue?app=${encodeURIComponent(app)}`);
-    if (data.enabled === false) { out.innerHTML = '<p class="bad">*arr integration is disabled.</p>'; return; }
-    if (data.error) { out.innerHTML = `<p class="bad">${esc(data.error)}</p>`; return; }
-    let rows = [];
-    if (app === 'sabnzbd') {
-      const q = data.queue || {};
-      const slots = q.slots || [];
-      rows = slots.map((s) => `<tr><td>${esc(s.filename || s.name)}</td><td>${esc(s.status)}</td><td>${s.percentage}%</td><td>${esc(s.size || '')}</td></tr>`).join('');
-      out.innerHTML = `<h3>SABnzbd queue — ${esc(q.status || '')}</h3><p class="muted">Speed ${esc(q.speed || '')} · ${esc(q.noofslots || 0)} item(s) · ${esc(q.sizeleft || '')} left</p>
-        <table><thead><tr><th>Name</th><th>Status</th><th>%</th><th>Size</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">empty</td></tr>'}</tbody></table>`;
-    } else {
-      const recs = data.records || [];
-      rows = recs.map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${r.sizeleft ? esc(r.sizeleft) : ''}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('');
-      out.innerHTML = `<h3>${esc(app)} queue — ${data.totalRecords || 0} item(s)</h3>
-        <table><thead><tr><th>Title</th><th>Status</th><th>Left</th><th>%</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">empty</td></tr>'}</tbody></table>`;
-    }
-  } catch (err) {
-    out.innerHTML = `<p class="bad">Queue failed: ${esc(err.message)}</p>`;
   }
 }
 
@@ -1426,10 +1446,7 @@ function wire() {
   const schedRun = $('#sched-run-now');
   if (schedRun) schedRun.addEventListener('click', runSyncNow);
   $('#add-lib').addEventListener('click', addLibrary);
-  $('#arr-lookup').addEventListener('click', arrLookup);
-  $('#arr-lookup-term').addEventListener('keydown', (e) => { if (e.key === 'Enter') arrLookup(); });
-  $('#arr-queue-refresh').addEventListener('click', arrQueue);
-  $('#arr-queue-app').addEventListener('change', arrQueue);
+  $('#dash-queue-refresh')?.addEventListener('click', loadDashQueues);
 }
 
 /* ---------- init ---------- */
