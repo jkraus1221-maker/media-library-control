@@ -107,6 +107,53 @@
     <div id="history-langs" class="muted small"></div>
   </section>
 
+  <section class="panel" id="changelog-panel">
+    <h2>Changelog — Dec 15–16, 2026</h2>
+    <p class="muted small">Session work on show-status matching and library fixes. Full details: <span class="mono">STATUS.md</span> §11–16.</p>
+    <div class="filters" style="flex-direction:column; align-items:flex-start; gap:10px; margin-top:8px;">
+      <div>
+        <strong>Show status rollup</strong> <span class="mono muted">(§10)</span><br>
+        <span class="muted small">New <span class="mono">GET /api/shows/status</span> endpoint + "Find Shows" panel: every show on disk with episode coverage and what Sonarr says. Fuzzy title + folder-basename matching cut "not in Sonarr" from 132 → 9.</span>
+      </div>
+      <div>
+        <strong>Double-episode filenames parsed</strong> <span class="mono muted">(§11, cfb8dd7)</span><br>
+        <span class="muted small">Files like <span class="mono">S06E01-E02</span> or <span class="mono">S07E12-E13</span> now count as two episodes each, with one DB row per episode. Fixed two downstream scan crashes.</span>
+      </div>
+      <div>
+        <strong>Parks and Recreation re-registered</strong> <span class="mono muted">(§11, bf13670)</span><br>
+        <span class="muted small">A wrong-series squatter (Special 7) had taken the Parks folder path. Deleted it (files untouched), added Parks as series 314 → 125 files, 100% of tracked episodes.</span>
+      </div>
+      <div>
+        <strong>Double-episode regex false-positive fixed</strong> <span class="mono muted">(c1153bd)</span><br>
+        <span class="muted small">Episode titles like "3:10 to Crazytown" were being read as episode ranges and inflating counts. Patterns now require an <span class="mono">E</span> before the second number; 9/9 unit tests pass.</span>
+      </div>
+      <div>
+        <strong>Total Drama merged + renumbered</strong> <span class="mono muted">(§12, 3b5036c)</span><br>
+        <span class="muted small">Five sub-series folders (all one TVDB series) merged into <span class="mono">Total Drama/Season 1–5</span> (118 files). Sonarr series 271 now 118/138, 99.2%.</span>
+      </div>
+      <div>
+        <strong>Ms Rachel fixed</strong> <span class="mono muted">(§13, 2547c62)</span><br>
+        <span class="muted small">Repointed Sonarr series 298 to the real folder (it pointed at a nonexistent path). Kept unmonitored: disk holds Netflix Order, Sonarr tracks Aired Order. 4 files imported.</span>
+      </div>
+      <div>
+        <strong>Justice League Unlimited merged</strong> <span class="mono muted">(§14, b69b2ed)</span><br>
+        <span class="muted small">JLU is seasons 3–5 of the same TVDB series as Justice League. 39 videos + 39 thumbs merged into <span class="mono">Justice League/Season 3–5</span>. Sonarr now 91/91 aired, 100%.</span>
+      </div>
+      <div>
+        <strong>Dragons: Race to the Edge merged</strong> <span class="mono muted">(§15, 6ab151b)</span><br>
+        <span class="muted small">RTTE is seasons 3–8 of the same TVDB series as Dragons. 78 videos + 78 thumbs merged into <span class="mono">Dragons/Season 3–8</span>. Sonarr now 118/118 aired, 100%.</span>
+      </div>
+      <div>
+        <strong>Phantom "Specials" shows fixed</strong> <span class="mono muted">(§16, fe7ee08)</span><br>
+        <span class="muted small">Code fix in <span class="mono">deriveShow()</span>: extras folders (Specials/Featurettes/Extras/…) no longer spawn their own show entries. 12/12 unit tests pass.</span>
+      </div>
+      <div style="margin-top:4px;">
+        <strong style="color:var(--accent, #4ade80);">Result: "not in Sonarr" 9 → 0.</strong>
+        <span class="muted small">Every show on disk is now matched to Sonarr. Server restarted (pid 3681427), all fixes committed and pushed.</span>
+      </div>
+    </div>
+  </section>
+
   <section class="panel">
     <h2>Status</h2>
     <div id="state-out" class="muted">Loading…</div>
