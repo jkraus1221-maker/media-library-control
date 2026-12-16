@@ -723,7 +723,7 @@ const server = http.createServer(async (req, res) => {
             seasonStats.push({
               season: ss.season,
               episodes: ss.episodes, ok: ss.ok, partial: ss.partial, missing: ss.missing,
-              expected,
+              expected: exp,
               coveragePct: ss.episodes ? Math.round((ss.ok / ss.episodes) * 1000) / 10 : 0,
               // Episodes Sonarr expects that we have no file for in this season.
               gapVsSonarr: exp !== null ? Math.max(0, exp - ss.episodes) : null,
