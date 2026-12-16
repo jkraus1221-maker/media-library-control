@@ -724,3 +724,7 @@ footer { margin-top: 24px; font-size: 12px; }
   font-size: 11px;
   margin-top: 2px;
 }
+
+/* Find Shows: per-season breakdown sub-rows */
+tr.season-row td { background: var(--panel, #16181d); font-size: 12px; padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border, #2a2d35); }
+tr.season-row td.title { padding-left: 22px; font-weight: 400; }

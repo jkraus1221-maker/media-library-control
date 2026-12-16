@@ -270,7 +270,7 @@ function wireFindShowsAdd() {
 }
 
 /* ---------- Show status (Find Shows tab) ---------- */
-let showsState = { items: [], sonarrOnly: [], q: '', filter: 'all' };
+let showsState = { items: [], sonarrOnly: [], q: '', filter: 'all', season: 'all', expanded: new Set() };
 
 async function loadShowStatus() {
   const meta = $('#shows-meta');
@@ -280,6 +280,7 @@ async function loadShowStatus() {
     showsState.items = data.shows || [];
     showsState.sonarrOnly = data.onSonarrOnly || [];
     showsState.summary = data.summary || null;
+    populateSeasonFilter();
     if (data.sonarrError) {
       const s = $('#shows-summary');
       if (s) s.innerHTML = `<span class="bad">Sonarr error: ${esc(data.sonarrError)}</span>`;
@@ -288,6 +289,48 @@ async function loadShowStatus() {
   } catch (err) {
     if (meta) meta.textContent = `Error: ${err.message}`;
   }
+}
+
+function populateSeasonFilter() {
+  const sel = $('#shows-season');
+  if (!sel) return;
+  const current = sel.value || 'all';
+  const counts = new Map();
+  for (const s of showsState.items) {
+    for (const st of (s.seasonStats || [])) {
+      if (!st.hasGaps) continue;
+      counts.set(st.season, (counts.get(st.season) || 0) + 1);
+    }
+  }
+  const seasons = [...counts.keys()].sort((a, b) => a - b);
+  sel.innerHTML = '<option value="all"' + (current === 'all' ? ' selected' : '') + '>All seasons</option>'
+    + seasons.map((n) => `<option value="${n}"${String(n) === current ? ' selected' : ''}>Season ${n} with gaps (${counts.get(n)})</option>`).join('');
+  if (current !== 'all' && !seasons.includes(Number(current))) { sel.value = 'all'; showsState.season = 'all'; }
+}
+
+function toggleShowSeasons(show) {
+  if (showsState.expanded.has(show)) showsState.expanded.delete(show);
+  else showsState.expanded.add(show);
+  renderShowStatus();
+}
+
+function seasonRowHtml(st) {
+  const badge = st.coveragePct >= 80 ? 'high' : st.coveragePct >= 40 ? 'mid' : 'low';
+  const expected = st.expected !== null && st.expected !== undefined ? st.expected : '—';
+  const gap = st.gapVsSonarr !== null && st.gapVsSonarr !== undefined
+    ? (st.gapVsSonarr > 0 ? `<span class="bad">${st.gapVsSonarr}</span>` : '<span class="good">0</span>')
+    : '—';
+  const note = st.hasGaps
+    ? (st.missing > 0 ? `${st.missing} missing` : st.partial > 0 ? `${st.partial} partial` : `${st.gapVsSonarr} not on disk`)
+    : '<span class="good">complete</span>';
+  return `<tr class="season-row">
+      <td class="title">　S${String(st.season).padStart(2, '0')}</td>
+      <td>${st.episodes} / ${expected}</td>
+      <td><span class="coverage-badge ${badge}">${st.coveragePct}%</span></td>
+      <td>${st.missing > 0 ? `<span class="bad">${st.missing}</span>` : '<span class="good">0</span>'}</td>
+      <td>${gap}</td>
+      <td colspan="2" class="muted small">${note}</td>
+    </tr>`;
 }
 
 function renderShowStatus() {
@@ -299,6 +342,11 @@ function renderShowStatus() {
     if (showsState.filter === 'missing') return s.missing > 0;
     if (showsState.filter === 'complete') return s.missing === 0 && s.episodes > 0;
     if (showsState.filter === 'notsonarr') return !s.inSonarr;
+    if (showsState.season !== 'all') {
+      const n = Number(showsState.season);
+      const st = (s.seasonStats || []).find((x) => x.season === n && x.hasGaps);
+      if (!st) return false;
+    }
     return true;
   });
   const total = rows.length;
@@ -312,16 +360,21 @@ function renderShowStatus() {
     const wantedCell = s.sonarr && s.sonarr.wanted !== null && s.sonarr.wanted !== undefined
       ? `${s.sonarr.wanted}`
       : (s.sonarr && s.sonarr.wantedError ? `<span class="bad" title="${esc(s.sonarr.wantedError)}">error</span>` : '—');
+    const seasonStats = s.seasonStats || [];
+    const hasSeasonData = seasonStats.length > 0;
+    const expanded = showsState.expanded.has(s.show);
+    const caret = hasSeasonData ? `<span class="muted" style="cursor:pointer" onclick="toggleShowSeasons(${JSON.stringify(s.show).replace(/"/g, '&quot;')})" title="Show season breakdown">${expanded ? '▾' : '▸'}</span> ` : '';
+    const seasonRows = (expanded && hasSeasonData) ? seasonStats.map(seasonRowHtml).join('') : '';
     return `
       <tr>
-        <td class="title"><b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
+        <td class="title">${caret}<b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
         <td>${s.episodes}</td>
         <td><span class="coverage-badge ${badge}">${pct}%</span></td>
         <td>${s.missing > 0 ? `<span class="bad">${s.missing}</span>` : '<span class="good">0</span>'}</td>
         <td>${latest}</td>
         <td>${sonarrCell}</td>
         <td>${wantedCell}</td>
-      </tr>`;
+      </tr>${seasonRows}`;
   }).join('');
   const meta = $('#shows-meta');
   if (meta) meta.textContent = `${total} show(s)${total !== showsState.items.length ? ` (of ${showsState.items.length})` : ''}`;
@@ -1315,6 +1368,7 @@ function wire() {
   $('#shows-refresh')?.addEventListener('click', loadShowStatus);
   $('#shows-q')?.addEventListener('input', () => { showsState.q = $('#shows-q').value; renderShowStatus(); });
   $('#shows-filter')?.addEventListener('change', () => { showsState.filter = $('#shows-filter').value; renderShowStatus(); });
+  $('#shows-season')?.addEventListener('change', () => { showsState.season = $('#shows-season').value; renderShowStatus(); });
 
   // Sub-tabs
   document.querySelectorAll('.sub-tab-btn').forEach((btn) => {

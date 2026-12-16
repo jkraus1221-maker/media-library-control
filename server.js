@@ -648,6 +648,13 @@ const server = http.createServer(async (req, res) => {
         if (!g.latest || s > g.latest.season || (s === g.latest.season && n > g.latest.episode)) g.latest = { season: s, episode: n };
         if (!g.seasonEps.has(s)) g.seasonEps.set(s, new Set());
         g.seasonEps.get(s).add(n);
+        if (!g.seasonStats) g.seasonStats = new Map();
+        const ss = g.seasonStats.get(s) || { season: s, episodes: 0, ok: 0, partial: 0, missing: 0 };
+        ss.episodes++;
+        if (e.status === 'ok') ss.ok++;
+        else if (e.status === 'partial') ss.partial++;
+        else ss.missing++;
+        g.seasonStats.set(s, ss);
       }
       // Sonarr's view of the same shows (series record + wanted/missing episode counts).
       let sonarrByTitle = new Map();
@@ -702,10 +709,35 @@ const server = http.createServer(async (req, res) => {
           }
           missingVsSonarr = Math.max(0, sonarrEps - g.episodes);
         }
+        // Per-season breakdown: what we found on disk, and (when Sonarr knows the
+        // series) how many episodes it expects for that season, so gaps per season
+        // are visible without opening the episode list.
+        const seasonStats = [];
+        if (g.seasonStats) {
+          const expected = new Map();
+          if (rec && Array.isArray(rec.seasonCounts)) {
+            for (const sc of rec.seasonCounts) expected.set(sc.season, sc.episodes);
+          }
+          for (const ss of [...g.seasonStats.values()].sort((a, b) => a.season - b.season)) {
+            const exp = expected.has(ss.season) ? expected.get(ss.season) : null;
+            seasonStats.push({
+              season: ss.season,
+              episodes: ss.episodes, ok: ss.ok, partial: ss.partial, missing: ss.missing,
+              expected,
+              coveragePct: ss.episodes ? Math.round((ss.ok / ss.episodes) * 1000) / 10 : 0,
+              // Episodes Sonarr expects that we have no file for in this season.
+              gapVsSonarr: exp !== null ? Math.max(0, exp - ss.episodes) : null,
+              // True when the season has at least one non-ok episode on disk.
+              hasGaps: ss.missing > 0 || ss.partial > 0 || (exp !== null && exp > ss.episodes),
+            });
+          }
+        }
         shows.push({
           show: g.show, library: g.library,
           year: g.years.size ? [...g.years][0] : null,
           seasons: g.seasons.size ? [...g.seasons].sort((a, b) => a - b) : [],
+          seasonStats,
+          seasonsWithGaps: seasonStats.filter((x) => x.hasGaps).map((x) => x.season),
           episodes: g.episodes, ok: g.ok, partial: g.partial, missing: g.missing,
           coveragePct: g.episodes ? Math.round((g.ok / g.episodes) * 1000) / 10 : 0,
           latestOnDisk: g.latest,
