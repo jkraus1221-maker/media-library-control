@@ -728,3 +728,9 @@ footer { margin-top: 24px; font-size: 12px; }
 /* Find Shows: per-season breakdown sub-rows */
 tr.season-row td { background: var(--panel, #16181d); font-size: 12px; padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border, #2a2d35); }
 tr.season-row td.title { padding-left: 22px; font-weight: 400; }
+
+/* Find Shows: grab-missing buttons */
+.btn-sm { font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--border, #2a2d35); background: var(--panel, #1c1f26); color: var(--text, #e6e6e6); cursor: pointer; }
+.btn-sm:hover { background: var(--hover, #262a33); }
+.btn-sm:disabled { opacity: 0.6; cursor: default; }
+.btn-sm.good { border-color: var(--good, #3fb950); color: var(--good, #3fb950); }

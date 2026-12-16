@@ -314,7 +314,27 @@ function toggleShowSeasons(show) {
   renderShowStatus();
 }
 
-function seasonRowHtml(st) {
+async function grabMissing(show, season, btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '…';
+  try {
+    const res = await api('/api/arr/grab', {
+      method: 'POST',
+      body: JSON.stringify({ show, season: season !== undefined ? season : null }),
+    });
+    if (res.enabled === false) { btn.textContent = 'No *arr'; return; }
+    if (!res.matched) { btn.textContent = 'Not in Sonarr'; btn.title = res.reason || ''; return; }
+    if (res.grabbed === 0) { btn.textContent = res.message || 'Nothing to grab'; }
+    else { btn.textContent = `✓ ${res.grabbed}`; btn.title = res.message || ''; btn.classList.add('good'); }
+  } catch (err) {
+    btn.textContent = 'Error';
+    btn.title = err.message;
+  }
+  setTimeout(() => { btn.disabled = false; btn.textContent = orig; btn.classList.remove('good'); btn.title = ''; }, 4000);
+}
+
+function seasonRowHtml(st, showName) {
   const badge = st.coveragePct >= 80 ? 'high' : st.coveragePct >= 40 ? 'mid' : 'low';
   const expected = st.expected !== null && st.expected !== undefined ? st.expected : '—';
   const gap = st.gapVsSonarr !== null && st.gapVsSonarr !== undefined
@@ -323,6 +343,9 @@ function seasonRowHtml(st) {
   const note = st.hasGaps
     ? (st.missing > 0 ? `${st.missing} missing` : st.partial > 0 ? `${st.partial} partial` : `${st.gapVsSonarr} not on disk`)
     : '<span class="good">complete</span>';
+  const grabBtn = st.hasGaps
+    ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(showName)}, ${st.season}, this)" title="Grab missing episodes for season ${st.season}">Grab</button>`
+    : '';
   return `<tr class="season-row">
       <td class="title">　S${String(st.season).padStart(2, '0')}</td>
       <td>${st.episodes} / ${expected}</td>
@@ -330,6 +353,7 @@ function seasonRowHtml(st) {
       <td>${st.missing > 0 ? `<span class="bad">${st.missing}</span>` : '<span class="good">0</span>'}</td>
       <td>${gap}</td>
       <td colspan="2" class="muted small">${note}</td>
+      <td>${grabBtn}</td>
     </tr>`;
 }
 
@@ -364,7 +388,7 @@ function renderShowStatus() {
     const hasSeasonData = seasonStats.length > 0;
     const expanded = showsState.expanded.has(s.show);
     const caret = hasSeasonData ? `<span class="muted" style="cursor:pointer" onclick="toggleShowSeasons(${JSON.stringify(s.show).replace(/"/g, '&quot;')})" title="Show season breakdown">${expanded ? '▾' : '▸'}</span> ` : '';
-    const seasonRows = (expanded && hasSeasonData) ? seasonStats.map(seasonRowHtml).join('') : '';
+    const seasonRows = (expanded && hasSeasonData) ? seasonStats.map((st) => seasonRowHtml(st, s.show)).join('') : '';
     return `
       <tr>
         <td class="title">${caret}<b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
@@ -374,6 +398,9 @@ function renderShowStatus() {
         <td>${latest}</td>
         <td>${sonarrCell}</td>
         <td>${wantedCell}</td>
+        <td>${s.inSonarr && (s.missing > 0 || (s.sonarr && s.sonarr.missingVsSonarr > 0))
+          ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(s.show).replace(/"/g, '&quot;')}, null, this)" title="Grab all missing episodes for ${esc(s.show)}">Grab all</button>`
+          : ''}</td>
       </tr>${seasonRows}`;
   }).join('');
   const meta = $('#shows-meta');

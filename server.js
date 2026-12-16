@@ -843,6 +843,59 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/arr/grab' && req.method === 'POST') {
+      // Grab missing episodes for a show (all seasons) or a single season.
+      // Computes the episode IDs Sonarr is missing (and that are monitored),
+      // then fires EpisodeSearch with those IDs so only the gaps are fetched.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const body = await readBody(req);
+      const showTitle = (body.show || '').trim();
+      const season = body.season !== undefined && body.season !== null && body.season !== '' ? Number(body.season) : null;
+      if (!showTitle) return send(res, 400, { error: 'show is required' });
+      try {
+        // Find the series in Sonarr (exact then fuzzy, same matching as shows/status).
+        const series = await arr.sonarrSeries();
+        let rec = null;
+        const want = showTitle.toLowerCase();
+        for (const s of series) if ((s.title || '').toLowerCase() === want) { rec = s; break; }
+        if (!rec) {
+          const norm = normalizeTitle(showTitle);
+          for (const s of series) {
+            const t = normalizeTitle(s.title || '');
+            const folder = s.path ? normalizeTitle(s.path.split('/').pop() || '') : '';
+            if (t === norm || (folder && folder === norm)) { rec = s; break; }
+          }
+        }
+        if (!rec) return send(res, 200, { matched: false, reason: `No Sonarr series found for "${showTitle}"` });
+        // Sonarr's own view of which episodes lack a file.
+        const epRes = await arr.arrFetch('sonarr', `/api/v3/episode?seriesId=${rec.id}`);
+        if (!epRes.ok) return send(res, 502, { matched: true, seriesId: rec.id, error: `episode lookup failed (${epRes.status})` });
+        const eps = await epRes.json();
+        const list = Array.isArray(eps) ? eps : [];
+        const missing = list.filter((e) => !e.hasFile && e.monitored !== false && (season === null || e.seasonNumber === season));
+        if (!missing.length) {
+          return send(res, 200, { matched: true, seriesId: rec.id, seriesTitle: rec.title, season, grabbed: 0, episodeIds: [], message: season === null ? 'No missing episodes for this show' : `Season ${season} has no missing episodes` });
+        }
+        const episodeIds = missing.map((e) => e.id);
+        const cmdRes = await arr.arrFetch('sonarr', '/api/v3/command', {
+          method: 'POST',
+          body: JSON.stringify({ name: 'EpisodeSearch', seriesId: rec.id, episodeIds }),
+        });
+        const cmdText = await cmdRes.text();
+        let cmd = null;
+        try { cmd = JSON.parse(cmdText); } catch { /* keep raw */ }
+        if (!cmdRes.ok) return send(res, cmdRes.status, { matched: true, seriesId: rec.id, seriesTitle: rec.title, season, grabbed: 0, error: `Sonarr rejected the search (${cmdRes.status})`, detail: cmdText.slice(0, 300) });
+        return send(res, 200, {
+          matched: true, seriesId: rec.id, seriesTitle: rec.title, season,
+          grabbed: episodeIds.length, episodeIds,
+          commandId: cmd && cmd.id ? cmd.id : null,
+          message: `Queued ${episodeIds.length} episode(s) for ${rec.title}${season === null ? '' : ` (season ${season})`}`,
+        });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
     if (p === '/api/arr/lookup-add' && req.method === 'POST') {
       // One-shot: find a missing item in its owning *arr app and add it there.
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
