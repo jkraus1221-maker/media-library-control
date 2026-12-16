@@ -308,6 +308,8 @@ button.primary {
   font-weight: 600;
 }
 button.primary:hover { filter: brightness(1.1); }
+button.danger { border-color: var(--bad, #f85149); color: var(--bad, #f85149); }
+button.danger:hover { background: rgba(248,81,73,.12); }
 button.mini { padding: 3px 9px; font-size: 12px; }
 button:disabled { opacity: .6; cursor: default; }
 

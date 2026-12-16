@@ -615,6 +615,94 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/arr/queue/clear' && req.method === 'POST') {
+      // Clear the download queues (Sonarr + Radarr) and remove leftover files.
+      // Each *arr app has no working bulk-clear in v4, so we DELETE /queue/{id}
+      // per item; deleteFiles=true asks the app to remove the downloaded files.
+      // Then we verify the queue is empty and (best-effort) that the old output
+      // paths are gone from the host filesystem.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const body = await readBody(req);
+      const deleteFiles = body.deleteFiles !== false; // default true
+      const apps = Array.isArray(body.apps) && body.apps.length ? body.apps : ['sonarr', 'radarr'];
+      const remap = (arrInfo.downloadRemap) || null;
+      const out = { apps: {}, filesStillPresent: [], verifiedEmpty: true };
+      for (const app of apps) {
+        if (!['sonarr', 'radarr'].includes(app)) { out.apps[app] = { skipped: true, reason: 'not a queue app' }; continue; }
+        try {
+          // Capture output paths BEFORE clearing so we can check they're gone.
+          let before = [];
+          try { before = (await arr.queue(app)).records || []; } catch { /* ignore */ }
+          const result = await arr.clearQueue(app, { deleteFiles });
+          // Verify the queue is now empty.
+          let remaining = null;
+          try { remaining = (await arr.queue(app)).totalRecords; } catch { /* ignore */ }
+          out.apps[app] = { ...result, remaining };
+          if (remaining && remaining !== 0) out.verifiedEmpty = false;
+          // Best-effort file check (only meaningful when deleteFiles was asked
+          // AND a path remap is configured — otherwise the container path
+          // /mnt/downloads/... does not exist on the host and the check is moot).
+          if (deleteFiles && remap) {
+            for (const rec of before) {
+              const hp = arr.hostPathFor(rec.outputPath, remap);
+              if (hp && arr.pathExists(hp)) out.filesStillPresent.push({ app, path: hp, title: rec.title });
+            }
+          }
+        } catch (err) {
+          out.apps[app] = { error: err.message };
+          out.verifiedEmpty = false;
+        }
+      }
+      return send(res, 200, out);
+    }
+
+    if (p === '/api/arr/block' && req.method === 'POST') {
+      // Re-assert the "block bad/sample grabs" release profile in Sonarr so the
+      // known-bad release groups are hard-rejected before they download again.
+      // Idempotent: creates the profile if missing, enables it, and (optionally)
+      // merges extra ignored terms. Body: { terms?: string[] }.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const body = await readBody(req);
+      const extra = Array.isArray(body.terms) ? body.terms.map((t) => String(t).trim()).filter(Boolean) : [];
+      const BASE_TERMS = ['AndreMor'];
+      const terms = [...new Set([...BASE_TERMS, ...extra])];
+      try {
+        // Find or create the release profile.
+        const rpRes = await arr.arrFetch('sonarr', '/api/v3/releaseprofile');
+        if (!rpRes.ok) return send(res, 502, { error: `releaseprofile lookup failed (${rpRes.status})` });
+        let profiles = await rpRes.json();
+        if (!Array.isArray(profiles)) profiles = [];
+        let profile = profiles.find((x) => (x.name || '').toLowerCase() === 'block andremor samples');
+        if (!profile) {
+          const createRes = await arr.arrFetch('sonarr', '/api/v3/releaseprofile', {
+            method: 'POST',
+            body: JSON.stringify({ name: 'block AndreMor samples', ignored: terms, enable: true, tags: [], indexerId: 0 }),
+          });
+          const created = await createRes.json().catch(() => null);
+          if (!createRes.ok) return send(res, createRes.status, { error: 'could not create release profile', detail: created });
+          profile = created;
+        } else {
+          // Merge terms and re-enable.
+          const merged = [...new Set([...(profile.ignored || []), ...terms])];
+          const putRes = await arr.arrFetch('sonarr', `/api/v3/releaseprofile/${profile.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ ...profile, ignored: merged, enabled: true }),
+          });
+          if (!putRes.ok) return send(res, 502, { error: `could not update release profile (${putRes.status})` });
+          profile = await putRes.json();
+        }
+        return send(res, 200, {
+          ok: true,
+          profileId: profile.id,
+          enabled: profile.enabled === true,
+          ignored: profile.ignored || terms,
+          message: `Blocking ${ (profile.ignored || terms).length } release group(s) before they download`,
+        });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
     if (p === '/api/arr/lookup' && req.method === 'GET') {
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
       const app = url.searchParams.get('app') || 'radarr';

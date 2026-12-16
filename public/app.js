@@ -172,6 +172,64 @@ async function loadDashQueues() {
   }
 }
 
+/* ---------- Downloads: clear queues + block bad grabs ---------- */
+function dashMsg(text, cls) {
+  const el = $('#dash-queue-msg');
+  if (el) { el.textContent = text || ''; el.className = cls ? `small ${cls}` : 'muted small'; }
+}
+
+async function clearQueues() {
+  const btn = $('#dash-queue-clear');
+  if (!btn) return;
+  if (!confirm('Clear the Sonarr and Radarr download queues and delete the leftover files? This cannot be undone.')) return;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Clearing…';
+  dashMsg('Clearing queues…', 'muted small');
+  try {
+    const res = await api('/api/arr/queue/clear', { method: 'POST', body: JSON.stringify({ deleteFiles: true }) });
+    if (res.enabled === false) { dashMsg('*arr integration is disabled.', 'bad'); return; }
+    const parts = [];
+    for (const [app, r] of Object.entries(res.apps || {})) {
+      if (r.skipped) continue;
+      if (r.error) { parts.push(`${app}: error ${r.error}`); continue; }
+      parts.push(`${app}: removed ${r.removed}/${r.total}`);
+    }
+    const stillGone = (res.filesStillPresent || []).length;
+    let summary = parts.join(' · ') || 'nothing to clear';
+    if (res.verifiedEmpty === false) summary += ' (queue may not be fully empty)';
+    if (stillGone > 0) summary += ` · ${stillGone} file path(s) still on disk`;
+    else if (res.apps && Object.values(res.apps).some((r) => r && !r.skipped && !r.error && r.removed > 0)) summary += ' · old files removed';
+    dashMsg(summary, stillGone > 0 || res.verifiedEmpty === false ? 'bad' : 'good');
+    await loadDashQueues();
+  } catch (err) {
+    dashMsg(`Clear failed: ${err.message}`, 'bad');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function blockBadGrabs() {
+  const btn = $('#dash-block-bad');
+  if (!btn) return;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Blocking…';
+  dashMsg('Re-asserting the bad-grab block…', 'muted small');
+  try {
+    const res = await api('/api/arr/block', { method: 'POST', body: JSON.stringify({}) });
+    if (res.enabled === false) { dashMsg('*arr integration is disabled.', 'bad'); return; }
+    if (res.error) { dashMsg(`Block failed: ${res.error}`, 'bad'); return; }
+    dashMsg(`✓ ${res.message}${res.enabled === false ? ' (but the profile is DISABLED — re-enable it in Sonarr)' : ''}`, res.enabled === false ? 'bad' : 'good');
+  } catch (err) {
+    dashMsg(`Block failed: ${err.message}`, 'bad');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
 /* ---------- auto-sync schedule ---------- */
 /* ---------- Untagged subtitles ---------- */
 let untaggedState = { page: 0, total: 0, items: [] };
@@ -1454,6 +1512,8 @@ function wire() {
   if (schedRun) schedRun.addEventListener('click', runSyncNow);
   $('#add-lib').addEventListener('click', addLibrary);
   $('#dash-queue-refresh')?.addEventListener('click', loadDashQueues);
+  $('#dash-queue-clear')?.addEventListener('click', clearQueues);
+  $('#dash-block-bad')?.addEventListener('click', blockBadGrabs);
 }
 
 /* ---------- init ---------- */

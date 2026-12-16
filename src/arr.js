@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+
 /**
  * *arr stack integration (Sonarr / Radarr + SABnzbd).
  *
@@ -32,7 +34,8 @@ function arrCfg(cfg) {
     sabnzbd: (a.sabnzbd && a.sabnzbd.url) || DEFAULTS.sabnzbd,
   };
   const rootMappings = Array.isArray(a.rootMappings) && a.rootMappings.length ? a.rootMappings : DEFAULT_MAPPINGS;
-  return { enabled, urls, rootMappings };
+  const downloadRemap = (a.downloadRemap && a.downloadRemap.from && a.downloadRemap.to) ? a.downloadRemap : null;
+  return { enabled, urls, rootMappings, downloadRemap };
 }
 
 function keyFor(app) {
@@ -133,4 +136,49 @@ async function sonarrSeries() {
 }
 
 
-module.exports = { init, ownerApp, systemStatus, queue, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };
+
+/**
+ * Remove every record from an *arr queue (Sonarr/Radarr).
+ * Sonarr v4 has no bulk-clear endpoint that works, so we delete each item
+ * with DELETE /api/v3/queue/{id} (the one route that returns 200).
+ * deleteFiles=true tells the app to also remove the downloaded files.
+ * Returns { app, total, removed, failed, errors:[...] }.
+ */
+async function clearQueue(app, { deleteFiles = true } = {}) {
+  const q = await queue(app);
+  const records = (q && q.records) || [];
+  let removed = 0;
+  const errors = [];
+  for (const rec of records) {
+    if (!rec || rec.id === undefined || rec.id === null) continue;
+    const path = deleteFiles ? `?deleteFiles=true` : '';
+    try {
+      const res = await arrFetch(app, `/api/v3/queue/${rec.id}${path}`, { method: 'DELETE' });
+      if (res.ok) removed += 1;
+      else errors.push({ id: rec.id, title: rec.title, status: res.status });
+    } catch (err) {
+      errors.push({ id: rec.id, title: rec.title, error: err.message });
+    }
+  }
+  return { app, total: records.length, removed, failed: errors.length, errors };
+}
+
+/**
+ * Translate an *arr container path to the host path.
+ * Sonarr/Radarr report /mnt/downloads/... (their namespace); the app runs on
+ * the host where that mount is /mnt/downloads-local/... . A `remap`
+ * ({from,to}) from config (arr.downloadRemap) does the translation.
+ */
+function hostPathFor(outputPath, remap) {
+  if (!outputPath) return null;
+  if (remap && remap.from && outputPath.startsWith(remap.from)) {
+    return remap.to + outputPath.slice(remap.from.length);
+  }
+  return outputPath;
+}
+
+function pathExists(hostPath) {
+  try { return fs.existsSync(hostPath); } catch { return false; }
+}
+
+module.exports = { init, ownerApp, systemStatus, queue, clearQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };

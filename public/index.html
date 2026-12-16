@@ -46,6 +46,9 @@
     <h2>Downloads</h2>
     <div class="filters" style="margin-bottom:8px;">
       <button id="dash-queue-refresh">Refresh queues</button>
+      <button id="dash-queue-clear" class="danger" title="Remove every queued item from Sonarr and Radarr and delete the leftover download files">Clear queues</button>
+      <button id="dash-block-bad" title="Re-assert the Sonarr release profile that hard-rejects known bad/sample release groups before they download">Block bad grabs</button>
+      <span id="dash-queue-msg" class="muted small"></span>
     </div>
     <div class="dash-grid-3">
       <div class="queue-card">
