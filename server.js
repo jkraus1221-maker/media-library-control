@@ -637,7 +637,8 @@ const server = http.createServer(async (req, res) => {
       for (const e of eps) {
         const name = e.show || 'Unknown Show';
         let g = groups.get(name);
-        if (!g) { g = { show: name, library: e.library, years: new Set(), episodes: 0, ok: 0, partial: 0, missing: 0, seasons: new Set(), latest: null, seasonEps: new Map() }; groups.set(name, g); }
+        if (!g) { g = { show: name, library: e.library, libraryPath: null, years: new Set(), episodes: 0, ok: 0, partial: 0, missing: 0, seasons: new Set(), latest: null, seasonEps: new Map() }; groups.set(name, g); }
+        if (e.path && !g.libraryPath) g.libraryPath = e.path.replace(/\/[^/]*$/, '');  // strip filename, keep folder
         g.episodes++;
         if (e.status === 'ok') g.ok++;
         else if (e.status === 'partial') g.partial++;
@@ -701,9 +702,20 @@ const server = http.createServer(async (req, res) => {
       }
       const shows = [];
       for (const g of groups.values()) {
-        // Exact match first, then fuzzy (normalized) match so folder-name
-        // variants like "Bluey 2018" vs "Bluey (2018)" still link up.
-        let rec = sonarrByTitle.get(g.show.toLowerCase());
+        // Match by folder path first (most reliable), then exact title, then fuzzy.
+        // This prevents "Doctor Who" (2005 folder) from matching "Doctor Who" (1963 series).
+        let rec = null;
+        // Try matching by the Sonarr series path's basename against our folder name
+        if (g.libraryPath) {
+          const folderBasename = g.libraryPath.split('/').pop();
+          for (const s of sonarrByTitle.values()) {
+            if (s.path && s.path.split('/').pop() === folderBasename) {
+              rec = s;
+              break;
+            }
+          }
+        }
+        if (!rec) rec = sonarrByTitle.get(g.show.toLowerCase());
         if (!rec) rec = sonarrByNorm.get(normalizeTitle(g.show));
         // Episodes Sonarr counts in its database that we have no file for on disk.
         let missingVsSonarr = null;
