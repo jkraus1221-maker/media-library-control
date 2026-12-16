@@ -297,6 +297,9 @@ function cleanTitle(nameNoExt) {
 /** Directory name that looks like a season folder, optionally prefixed with the show name. */
 const SEASON_SUFFIX_DIR_RE = /^(?:.*[\s._-])?(?:season|temporada|staffel)[\s._-]*\d+(?:[\s._-].*)?$|(?:.*[\s._-])?s[\s._-]*\d{1,2}(?:[\s._-].*)?$/i;
 
+/** Extras-style folders nested inside a show folder — never show names on their own. */
+const EXTRA_DIR_RE = /^(?:specials?|featurettes?|extras?|bonus(?:[\s._-]?features?)?|behind[\s._-]the[\s._-]scenes|bts|shorts?|clips?|trailers?|making[\s._-]of|interviews?)$/i;
+
 function deriveShow(lib, relPath, ep) {
   const parts = relPath.split(path.sep).slice(0, -1);
   // Walk up from the video's parent. A season-ish directory ("Season 1", "S01.BluRay",
@@ -310,10 +313,20 @@ function deriveShow(lib, relPath, ep) {
         cleanShow = cleanShow.replace(/\s+S\d+(?:-\d+)?\s*$/i, '');
         return cleanTitle(cleanShow);
       }
-      // Season dir is the top-level library folder itself — fall through to parent naming.
+      // Season-ish dir at the TOP of the library: if it carries a show name
+      // ("Parks and Recreation (2009) Season 1-7"), use that instead of the parent.
+      const m = parts[0].match(/^(.*?)[\s._-]*(?:season|temporada|staffel)\b/i);
+      if (m && m[1].trim()) return cleanTitle(m[1].trim());
+      // Otherwise (e.g. bare "Season 1") fall through to parent naming.
     }
   }
-  if (parts.length) return cleanTitle(parts[parts.length - 1]);
+  if (parts.length) {
+    // Walk past extras/specials folders so they don't become show names
+    // ("Mickey Mouse Funhouse/Specials/..." -> "Mickey Mouse Funhouse").
+    let j = parts.length - 1;
+    while (j > 0 && EXTRA_DIR_RE.test(parts[j])) j--;
+    return cleanTitle(parts[j]);
+  }
   return ep ? lib.name : null;
 }
 
