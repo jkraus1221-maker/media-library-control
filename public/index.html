@@ -43,12 +43,24 @@
 
   <!-- Downloads -->
   <section class="panel">
-    <h2>Downloads <span id="dash-arr-status" class="muted small"></span></h2>
+    <h2>Downloads</h2>
     <div class="filters" style="margin-bottom:8px;">
       <button id="dash-queue-refresh">Refresh queues</button>
-      <span class="muted small">Sonarr · Radarr · SABnzbd</span>
     </div>
-    <div id="dash-queues" class="muted small">Loading…</div>
+    <div class="dash-grid-3">
+      <div class="queue-card">
+        <div class="queue-head"><b>Sonarr</b> <span id="queue-status-sonarr" class="tag">…</span> <span id="queue-count-sonarr" class="muted small"></span></div>
+        <div id="queue-sonarr" class="muted small">Loading…</div>
+      </div>
+      <div class="queue-card">
+        <div class="queue-head"><b>Radarr</b> <span id="queue-status-radarr" class="tag">…</span> <span id="queue-count-radarr" class="muted small"></span></div>
+        <div id="queue-radarr" class="muted small">Loading…</div>
+      </div>
+      <div class="queue-card">
+        <div class="queue-head"><b>SABnzbd</b> <span id="queue-status-sabnzbd" class="tag">…</span> <span id="queue-count-sabnzbd" class="muted small"></span></div>
+        <div id="queue-sabnzbd" class="muted small">Loading…</div>
+      </div>
+    </div>
   </section>
 
   <!-- Scanning & automation -->

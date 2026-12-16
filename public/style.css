@@ -744,3 +744,8 @@ tr.season-row td.title { padding-left: 22px; font-weight: 400; }
 .dash-table tr:last-child td { border-bottom: none; }
 details.panel > summary { cursor: pointer; font-size: 15px; margin-bottom: 4px; user-select: none; }
 details.panel[open] > summary { margin-bottom: 12px; }
+
+.dash-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.queue-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.queue-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.queue-card .dash-table td { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

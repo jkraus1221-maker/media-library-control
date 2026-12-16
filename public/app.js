@@ -126,42 +126,49 @@ async function loadDashAttention() {
 }
 
 async function loadDashQueues() {
-  const box = $('#dash-queues');
-  const statusBox = $('#dash-arr-status');
-  if (!box) return;
-  box.innerHTML = '<p class="muted">Loading queues…</p>';
+  const boxes = { sonarr: $('#queue-sonarr'), radarr: $('#queue-radarr'), sabnzbd: $('#queue-sabnzbd') };
+  for (const el of Object.values(boxes)) if (el) el.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const st = await api('/api/arr/status');
-    if (!st.enabled) { box.innerHTML = '<p class="muted">*arr integration is disabled.</p>'; if (statusBox) statusBox.textContent = ''; return; }
-    if (statusBox) {
-      statusBox.innerHTML = Object.entries(st.apps).map(([app, s]) =>
-        `<span class="tag ${s.ok ? 'good' : 'bad'}" title="${s.ok ? 'up' : esc(s.error || 'status ' + s.status)}">${esc(app)}</span>`).join(' ');
+    if (!st.enabled) {
+      for (const el of Object.values(boxes)) if (el) el.innerHTML = '<p class="muted">*arr integration is disabled.</p>';
+      return;
     }
-    const parts = [];
-    for (const app of ['sonarr', 'radarr', 'sabnzbd']) {
-      try {
-        const data = await api(`/api/arr/queue?app=${app}`);
-        let label = '';
-        let rowsHtml = '';
-        if (app === 'sabnzbd') {
-          const q = data.queue || {};
-          label = `SABnzbd — ${esc(q.status || '')} · ${esc(q.speed || '')} · ${esc(q.sizeleft || '')} left`;
-          rowsHtml = (q.slots || []).slice(0, 8).map((s) => `<tr><td>${esc(s.filename || s.name)}</td><td>${esc(s.status)}</td><td>${s.percentage}%</td></tr>`).join('');
-        } else {
-          const recs = data.records || [];
-          label = `${app} queue — ${data.totalRecords || 0} item(s)`;
-          rowsHtml = recs.slice(0, 8).map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('');
-        }
-        parts.push(`<h3>${label}</h3>` + (rowsHtml
-          ? `<table class="dash-table"><tbody>${rowsHtml}</tbody></table>`
-          : '<p class="muted small">empty</p>'));
-      } catch (err) {
-        parts.push(`<h3>${app}</h3><p class="bad small">${esc(err.message)}</p>`);
+    for (const [app, s] of Object.entries(st.apps || {})) {
+      const tag = $(`#queue-status-${app}`);
+      if (tag) {
+        tag.className = `tag ${s.ok ? 'good' : 'bad'}`;
+        tag.textContent = s.ok ? 'up' : 'down';
+        tag.title = s.ok ? '' : (s.error || 'status ' + s.status);
       }
     }
-    box.innerHTML = parts.join('');
+    for (const app of ['sonarr', 'radarr', 'sabnzbd']) {
+      const box = boxes[app];
+      const countEl = $(`#queue-count-${app}`);
+      if (!box) continue;
+      try {
+        const data = await api(`/api/arr/queue?app=${app}`);
+        if (app === 'sabnzbd') {
+          const q = data.queue || {};
+          if (countEl) countEl.textContent = `${q.noofslots || 0} item(s) · ${q.status || ''}${q.speed ? ' · ' + q.speed : ''}`;
+          const slots = (q.slots || []).slice(0, 8);
+          box.innerHTML = slots.length
+            ? `<table class="dash-table"><tbody>${slots.map((s) => `<tr><td>${esc(s.filename || s.name)}</td><td>${esc(s.status)}</td><td>${s.percentage}%</td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted">empty</p>';
+        } else {
+          const recs = data.records || [];
+          if (countEl) countEl.textContent = `${data.totalRecords || 0} item(s)`;
+          box.innerHTML = recs.length
+            ? `<table class="dash-table"><tbody>${recs.slice(0, 8).map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted">empty</p>';
+        }
+      } catch (err) {
+        if (countEl) countEl.textContent = '';
+        box.innerHTML = `<p class="bad">${esc(err.message)}</p>`;
+      }
+    }
   } catch (err) {
-    box.innerHTML = `<span class="bad">Queue failed: ${esc(err.message)}</span>`;
+    for (const el of Object.values(boxes)) if (el) el.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
   }
 }
 
