@@ -449,6 +449,41 @@ TVDB-correct season numbering; Sonarr and Plex now see a single "Total Drama" sh
 - **Zero** monitored episodes missing a file. (128 total includes 10 unmonitored S0 specials.)
 - App rollup after fresh scan: "Dragons - Race to the Edge" gone from "not in Sonarr"
   (now 1: Specials — a phantom folder, next target).
+
+---
+
+## 16. Phantom "Specials" shows fixed (2026-12-16T00:30Z)
+
+**Completed:** code fix in `deriveShow()` (src/scan.js); "not in Sonarr" now **empty**.
+All 4 remaining targets (Total Drama, Ms Rachel, Justice League Unlimited, Dragons RTTE)
+plus the Specials phantom are resolved.
+
+### What was wrong
+- The rollup listed a show called "Specials" (6 episodes, 100%) that didn't exist on the NAS.
+- Cause: `deriveShow()` walked up the directory tree for a season folder; when none was found
+  it used the **immediate parent** directory name. For
+  `Mickey Mouse Funhouse/Specials/...` and `Euphoria (US)/Specials/...` the parent is
+  "Specials", so each spawned a phantom show entry instead of attributing the files to the
+  parent show. `Parks and Recreation (2009) Season 1-7/Featurettes/Specials/...` had the
+  same problem via the season-named top-level folder path.
+
+### Fix (src/scan.js, `deriveShow`)
+1. New `EXTRA_DIR_RE` matches extras-style folder names (specials, featurettes, extras,
+   bonus, behind the scenes / bts, shorts, clips, trailers, making-of, interviews).
+   When the fallback parent is an extras folder, walk up to the next real directory.
+2. When a season-ish directory sits at the TOP of the library (e.g.
+   "Parks and Recreation (2009) Season 1-7"), use the show-name prefix instead of falling
+   through to the parent naming.
+
+### Verified
+- 12/12 isolated `deriveShow` unit tests pass, including regressions (Total Drama,
+  Breaking Bad, Archer, Extras/Behind-the-Scenes/Trailers subfolders all unchanged).
+- Server restarted (proc_feebb96fa634, pid 3681427) + full rescan:
+  - "Specials" phantom entry **GONE** from the rollup.
+  - Euphoria (US): 26 eps (absorbed its 2 specials), Mickey Mouse Funhouse: 90 eps
+    (absorbed its 4 specials), both `inSonarr=true`.
+  - Shows 300 -> 299; "not in Sonarr" is now **empty**.
+- Committed `fe7ee08`, pushed.
 - Optionally grab the missing Action finale S02E27 via Sonarr search.
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
