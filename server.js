@@ -843,50 +843,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (p === '/api/bazarr/grab' && req.method === 'POST') {
-      // Grab missing SUBTITLES for a show (all seasons) or one season via Bazarr.
-      // Matches our scanned items (which have the required languages missing)
-      // against Bazarr's wanted list and triggers English subtitle downloads.
-      if (!bazarrInfo.enabled) return send(res, 200, { enabled: false });
-      const body = await readBody(req);
-      const showTitle = (body.show || '').trim();
-      const season = body.season !== undefined && body.season !== null && body.season !== '' ? Number(body.season) : null;
-      if (!showTitle) return send(res, 400, { error: 'show is required' });
-      if (!state.result) await rescan();
-      const want = normalizeTitle(showTitle);
-      const items = state.result.items.filter((i) =>
-        i.type === 'episode' &&
-        normalizeTitle(i.show || '') === want &&
-        (season === null || i.season === season) &&
-        (i.missingLanguages || []).length > 0);
-      if (!items.length) {
-        return send(res, 200, { matched: true, grabbed: 0, episodeIds: [], message: season === null ? 'No subtitle gaps for this show' : `Season ${season} has no subtitle gaps` });
-      }
-      try {
-        const index = await bazarr.buildIndex();
-        let triggered = 0, notInBazarr = 0;
-        const errors = [];
-        for (const item of items) {
-          const m = bazarr.matchItem(index, item);
-          if (!m.matched) { notInBazarr++; continue; }
-          try {
-            const r = await bazarr.download({ kind: m.kind, episodeId: m.episodeId, seriesId: m.seriesId, movieId: m.movieId });
-            if (r.ok) triggered++;
-            else errors.push(`${item.title}: Bazarr returned ${r.status}`);
-          } catch (err) {
-            errors.push(`${item.title}: ${err.message}`);
-          }
-        }
-        return send(res, 200, {
-          matched: true, grabbed: triggered, notInBazarr,
-          errors: errors.slice(0, 5),
-          message: `Triggered ${triggered} subtitle download(s)${notInBazarr ? `, ${notInBazarr} not in Bazarr` : ''}`,
-        });
-      } catch (err) {
-        return send(res, 502, { error: `Could not reach Bazarr: ${err.message}` });
-      }
-    }
-
     if (p === '/api/arr/grab' && req.method === 'POST') {
       // Grab missing episodes for a show (all seasons) or a single season.
       // Computes the episode IDs Sonarr is missing (and that are monitored),
