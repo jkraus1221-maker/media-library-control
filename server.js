@@ -671,7 +671,16 @@ const server = http.createServer(async (req, res) => {
                 status: s.status || null, path: s.path || null, overview: (s.overview || '').slice(0, 300),
                 episodeFileCount: s.statistics && typeof s.statistics.episodeFileCount === 'number' ? s.statistics.episodeFileCount : null,
                 totalEpisodeCount: s.statistics && typeof s.statistics.totalEpisodeCount === 'number' ? s.statistics.totalEpisodeCount : null,
-                seasonCounts: Array.isArray(s.seasons) ? s.seasons.filter((x) => x && typeof x.seasonNumber === 'number' && typeof x.episodeCount === 'number').map((x) => ({ season: x.seasonNumber, episodes: x.episodeCount })) : null,
+                // Sonarr nests per-season counts under statistics.episodeCount /
+                // statistics.totalEpisodeCount (not at the top level).
+                seasonCounts: Array.isArray(s.seasons) ? s.seasons
+                  .filter((x) => x && typeof x.seasonNumber === 'number')
+                  .map((x) => ({
+                    season: x.seasonNumber,
+                    episodes: (x.statistics && typeof x.statistics.episodeCount === 'number') ? x.statistics.episodeCount
+                      : (typeof x.episodeCount === 'number' ? x.episodeCount : null),
+                    total: (x.statistics && typeof x.statistics.totalEpisodeCount === 'number') ? x.statistics.totalEpisodeCount : null,
+                  })) : null,
                 previousAiring: (s.statistics && s.statistics.previousAiring) || null,
                 wanted: null, wantedError: null,
               });
@@ -716,7 +725,11 @@ const server = http.createServer(async (req, res) => {
         if (g.seasonStats) {
           const expected = new Map();
           if (rec && Array.isArray(rec.seasonCounts)) {
-            for (const sc of rec.seasonCounts) expected.set(sc.season, sc.episodes);
+            for (const sc of rec.seasonCounts) {
+              // total = episodes Sonarr expects for the season; fall back to episodeCount.
+              const n = (sc.total !== null && sc.total !== undefined) ? sc.total : sc.episodes;
+              if (n !== null && n !== undefined) expected.set(sc.season, n);
+            }
           }
           for (const ss of [...g.seasonStats.values()].sort((a, b) => a.season - b.season)) {
             const exp = expected.has(ss.season) ? expected.get(ss.season) : null;
