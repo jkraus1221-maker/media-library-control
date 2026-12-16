@@ -46,21 +46,20 @@
     <h2>Downloads</h2>
     <div class="filters" style="margin-bottom:8px;">
       <button id="dash-queue-refresh">Refresh queues</button>
-      <button id="dash-queue-clear" class="danger" title="Remove every queued item from Sonarr and Radarr and delete the leftover download files">Clear queues</button>
       <button id="dash-block-bad" title="Re-assert the Sonarr release profile that hard-rejects known bad/sample release groups before they download">Block bad grabs</button>
       <span id="dash-queue-msg" class="muted small"></span>
     </div>
     <div class="dash-grid-3">
       <div class="queue-card">
-        <div class="queue-head"><b>Sonarr</b> <span id="queue-status-sonarr" class="tag">…</span> <span id="queue-count-sonarr" class="muted small"></span></div>
+        <div class="queue-head"><b>Sonarr</b> <span id="queue-status-sonarr" class="tag">…</span> <span id="queue-count-sonarr" class="muted small"></span> <button id="queue-clear-sonarr" class="btn-sm danger mini" title="Clear the sonarr queue and delete its leftover files">Clear</button></div>
         <div id="queue-sonarr" class="muted small">Loading…</div>
       </div>
       <div class="queue-card">
-        <div class="queue-head"><b>Radarr</b> <span id="queue-status-radarr" class="tag">…</span> <span id="queue-count-radarr" class="muted small"></span></div>
+        <div class="queue-head"><b>Radarr</b> <span id="queue-status-radarr" class="tag">…</span> <span id="queue-count-radarr" class="muted small"></span> <button id="queue-clear-radarr" class="btn-sm danger mini" title="Clear the radarr queue and delete its leftover files">Clear</button></div>
         <div id="queue-radarr" class="muted small">Loading…</div>
       </div>
       <div class="queue-card">
-        <div class="queue-head"><b>SABnzbd</b> <span id="queue-status-sabnzbd" class="tag">…</span> <span id="queue-count-sabnzbd" class="muted small"></span></div>
+        <div class="queue-head"><b>SABnzbd</b> <span id="queue-status-sabnzbd" class="tag">…</span> <span id="queue-count-sabnzbd" class="muted small"></span> <button id="queue-clear-sabnzbd" class="btn-sm danger mini" title="Clear the sabnzbd queue and delete its leftover files">Clear</button></div>
         <div id="queue-sabnzbd" class="muted small">Loading…</div>
       </div>
     </div>

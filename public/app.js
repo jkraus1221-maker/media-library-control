@@ -178,29 +178,27 @@ function dashMsg(text, cls) {
   if (el) { el.textContent = text || ''; el.className = cls ? `small ${cls}` : 'muted small'; }
 }
 
-async function clearQueues() {
-  const btn = $('#dash-queue-clear');
+async function clearQueuesFor(app) {
+  const btn = $(`#queue-clear-${app}`);
   if (!btn) return;
-  if (!confirm('Clear the Sonarr and Radarr download queues and delete the leftover files? This cannot be undone.')) return;
+  const label = { sonarr: 'Sonarr', radarr: 'Radarr', sabnzbd: 'SABnzbd' }[app] || app;
+  const extra = app === 'sabnzbd' ? ' and its category folder' : ' and delete the leftover download files';
+  if (!confirm(`Clear the ${label} queue${extra}? This cannot be undone.`)) return;
   btn.disabled = true;
   const orig = btn.textContent;
   btn.textContent = 'Clearing…';
-  dashMsg('Clearing queues…', 'muted small');
+  dashMsg(`Clearing the ${label} queue…`, 'muted small');
   try {
-    const res = await api('/api/arr/queue/clear', { method: 'POST', body: JSON.stringify({ deleteFiles: true }) });
+    const res = await api('/api/arr/queue/clear', { method: 'POST', body: JSON.stringify({ deleteFiles: true, apps: [app] }) });
     if (res.enabled === false) { dashMsg('*arr integration is disabled.', 'bad'); return; }
-    const parts = [];
-    for (const [app, r] of Object.entries(res.apps || {})) {
-      if (r.skipped) continue;
-      if (r.error) { parts.push(`${app}: error ${r.error}`); continue; }
-      parts.push(`${app}: removed ${r.removed}/${r.total}`);
-    }
+    const r = (res.apps || {})[app] || {};
+    if (r.error) { dashMsg(`${label}: error ${r.error}`, 'bad'); return; }
+    let summary = `${label}: removed ${r.removed}/${r.total}`;
+    if (r.remaining && r.remaining !== 0) summary += ` (${r.remaining} still queued)`;
     const stillGone = (res.filesStillPresent || []).length;
-    let summary = parts.join(' · ') || 'nothing to clear';
-    if (res.verifiedEmpty === false) summary += ' (queue may not be fully empty)';
     if (stillGone > 0) summary += ` · ${stillGone} file path(s) still on disk`;
-    else if (res.apps && Object.values(res.apps).some((r) => r && !r.skipped && !r.error && r.removed > 0)) summary += ' · old files removed';
-    dashMsg(summary, stillGone > 0 || res.verifiedEmpty === false ? 'bad' : 'good');
+    else if (r.removed > 0 && app !== 'sabnzbd') summary += ' · old files removed';
+    dashMsg(summary, (r.remaining && r.remaining !== 0) || stillGone > 0 ? 'bad' : 'good');
     await loadDashQueues();
   } catch (err) {
     dashMsg(`Clear failed: ${err.message}`, 'bad');
@@ -1512,7 +1510,9 @@ function wire() {
   if (schedRun) schedRun.addEventListener('click', runSyncNow);
   $('#add-lib').addEventListener('click', addLibrary);
   $('#dash-queue-refresh')?.addEventListener('click', loadDashQueues);
-  $('#dash-queue-clear')?.addEventListener('click', clearQueues);
+  $('#queue-clear-sonarr')?.addEventListener('click', () => clearQueuesFor('sonarr'));
+  $('#queue-clear-radarr')?.addEventListener('click', () => clearQueuesFor('radarr'));
+  $('#queue-clear-sabnzbd')?.addEventListener('click', () => clearQueuesFor('sabnzbd'));
   $('#dash-block-bad')?.addEventListener('click', blockBadGrabs);
 }
 

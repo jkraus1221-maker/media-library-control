@@ -163,6 +163,32 @@ async function clearQueue(app, { deleteFiles = true } = {}) {
   return { app, total: records.length, removed, failed: errors.length, errors };
 }
 
+
+/**
+ * Remove every slot from the SABnzbd queue.
+ * SAB's delete API is mode=delete&name=<nzo_id>; delcat=1 also removes the
+ * category folder (the downloaded files) when SAB owns it.
+ * Returns { app, total, removed, failed, errors:[...] }.
+ */
+async function clearSabQueue() {
+  const q = await queue('sabnzbd');
+  const slots = (q && q.queue && q.queue.slots) || [];
+  let removed = 0;
+  const errors = [];
+  for (const slot of slots) {
+    const nzo = slot && (slot.nzo_id || slot.nzoId || slot.index);
+    if (nzo === undefined || nzo === null || nzo === '') continue;
+    try {
+      const res = await arrFetch('sabnzbd', `/api?mode=delete&name=${encodeURIComponent(nzo)}&delcat=1&output=json`);
+      if (res.ok) removed += 1;
+      else errors.push({ nzo, filename: slot.filename, status: res.status });
+    } catch (err) {
+      errors.push({ nzo, filename: slot.filename, error: err.message });
+    }
+  }
+  return { app: 'sabnzbd', total: slots.length, removed, failed: errors.length, errors };
+}
+
 /**
  * Translate an *arr container path to the host path.
  * Sonarr/Radarr report /mnt/downloads/... (their namespace); the app runs on
@@ -181,4 +207,4 @@ function pathExists(hostPath) {
   try { return fs.existsSync(hostPath); } catch { return false; }
 }
 
-module.exports = { init, ownerApp, systemStatus, queue, clearQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };
+module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };

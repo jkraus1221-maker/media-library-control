@@ -624,10 +624,23 @@ const server = http.createServer(async (req, res) => {
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
       const body = await readBody(req);
       const deleteFiles = body.deleteFiles !== false; // default true
-      const apps = Array.isArray(body.apps) && body.apps.length ? body.apps : ['sonarr', 'radarr'];
+      const apps = Array.isArray(body.apps) && body.apps.length ? body.apps : ['sonarr', 'radarr', 'sabnzbd'];
       const remap = (arrInfo.downloadRemap) || null;
       const out = { apps: {}, filesStillPresent: [], verifiedEmpty: true };
       for (const app of apps) {
+        if (app === 'sabnzbd') {
+          try {
+            const result = await arr.clearSabQueue();
+            let remaining = null;
+            try { remaining = ((await arr.queue('sabnzbd')).queue || {}).noofslots; } catch { /* ignore */ }
+            out.apps[app] = { ...result, remaining };
+            if (remaining && remaining !== 0) out.verifiedEmpty = false;
+          } catch (err) {
+            out.apps[app] = { error: err.message };
+            out.verifiedEmpty = false;
+          }
+          continue;
+        }
         if (!['sonarr', 'radarr'].includes(app)) { out.apps[app] = { skipped: true, reason: 'not a queue app' }; continue; }
         try {
           // Capture output paths BEFORE clearing so we can check they're gone.
