@@ -1,10 +1,10 @@
 # Media Library Control — project status
 
-_Last updated: 2026-12-16T01:45Z (session: bobby / Hermes)_
+_Last updated: 2026-12-16T22:05Z (session: bobby / Hermes)_
 
 This started life as a Plex subtitle-coverage scanner. It is now a LAN control plane for
-the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
-and SABnzbd from the same UI.
+the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr,
+Lidarr and SABnzbd from the same UI, and a per-library dashboard (Movies / TV / Music).
 
 - **Location:** `/opt/media-library-control` on **CT 101 "media" (10.10.1.165, Node2)** — migrated off VM 106 (Hermes) 2026-12-16. The old copy at `/home/chuck/code/media-library-control` on VM 106 is kept as rollback only — do NOT run it (two servers on one DB corrupts history)
 - **Git:** repo initialized 2026-12-14; `data/subtitles.db` intentionally untracked (working copy on disk)
@@ -18,20 +18,22 @@ and SABnzbd from the same UI.
 
 ## 1. What the UI does today
 
-Three tabs, choice remembered in `localStorage`.
+Four tabs — Dashboard, Movies, TV Shows, Music — choice remembered in `localStorage`.
 
 ### Dashboard (control centre)
-- Overall coverage card: 1.3% of 32,399 items; 432 covered / 5,036 partial / 26,931 none.
-- Per-library cards with a coverage meter and per-language have/missing counts.
-- **\*arr control panel**
-  - live up/down status — currently `sonarr up · radarr up · sabnzbd up`
-  - title search against Radarr or Sonarr (10 results max) with an **Add** button per result
-  - download queue viewer for Sonarr / Radarr / SABnzbd (on demand, "Refresh queue")
-- **Connect a folder** — add + scan a library; optional "keep in config.json" and
-  "skip ffprobe (sidecar files only)" switches; per-library **remove**.
-- **Scan history** — stored scans from SQLite, coverage trend vs previous scan, still-missing
-  per language in the newest scan.
-- **Warnings** list.
+- KPI cards: overall subtitle coverage, TV episodes on disk, per-library coverage
+  (Movies / TV) with per-language have/missing counts.
+- **Attention panels**: "TV — missing files" (grab from Sonarr, per-show Grab buttons) and
+  "Movies — missing subtitles" (top offenders), plus **"Music — incomplete artists"**
+  (from Lidarr, top 12 by track gap).
+- **Downloads** section: one card per app (Sonarr, Radarr, SABnzbd, Lidarr) with live
+  up/down status, queue item counts, and a **per-app Clear button** (removes queue items
+  and deletes leftover files via `deleteFiles=true`). Toolbar: "Refresh queues" and
+  "Block bad grabs" (re-asserts the Sonarr release profile that hard-rejects known bad
+  release groups, e.g. AndreMor samples).
+- **Scanning & automation**: auto-sync schedule, "Run sync now".
+- **Libraries, scan history & maintenance** (collapsible): connect a folder, scan history
+  with coverage trend, warnings.
 
 ### Movies tab
 - Independent filters: search, status, missing-language, sort.
@@ -43,7 +45,19 @@ Three tabs, choice remembered in `localStorage`.
 
 ### TV Shows tab
 - Same layout, Sonarr as the owning app for per-row adds.
-- 30,715 episode items; 26,674 currently "missing all subtitles".
+- **Show status** rollup: per-series episodes on disk vs Sonarr's expectation (fuzzy title
+  + folder-basename matching); "not in Sonarr" list; per-row Grab for missing episodes.
+- "Search Sonarr for TV shows" + "Add show to Sonarr" panels.
+
+### Music tab (added 2026-12-16, Lidarr-driven)
+- **Artists** sub-tab: every artist Lidarr tracks with album count, track completion
+  (`files / total`), completion badge, size on disk, **on-disk check** (via `arr.musicRemap`
+  translating Lidarr's `/mnt/music/…` container path to the host `/mnt/kraushouse/Plex/Music/…`),
+  and monitored status. Search + filters (all / incomplete / complete / not on disk).
+  Snapshot: 155 artists, 46 complete, 107 incomplete, 10,675 tracks missing, 30 not on disk.
+- **Find Artists** sub-tab: search Lidarr metadata and **add** artists to the library
+  (root folder + default profiles taken from Lidarr's own rootfolder config).
+- Music is intentionally **not** subtitle-scanned — the scanner skips `music`-type libraries.
 
 Header (all tabs): Resync Movies / Resync TV buttons.
 
@@ -52,22 +66,27 @@ Header (all tabs): Resync Movies / Resync TV buttons.
 ## 2. Files
 
 ```
-config.json          libraries, arr block, server/db/downloader settings (no secrets)
-server.js     418 L  HTTP server + routes
-src/scan.js   551 L  library walk, subtitle discovery, ffprobe, classification
-src/db.js     282 L  SQLite (node:sqlite), saveScan/queryItems/history/trend
-src/probe.js  149 L  ffprobe wrapper + probe cache
+config.json          libraries, arr block (sonarr/radarr/lidarr/sabnzbd/bazarr,
+                     rootMappings, downloadRemap, musicRemap), server/db settings
+server.js   ~1,290 L  HTTP server + routes (incl. /api/arr/*, /api/lidarr/*, /api/shows/*)
+src/scan.js   ~670 L  library walk, subtitle discovery, ffprobe, classification
+                     (skips music-type libraries)
+src/db.js     282 L   SQLite (node:sqlite), saveScan/queryItems/history/trend
+src/probe.js  149 L   ffprobe wrapper + probe cache
 src/languages.js 138 L ISO language codes -> names
-src/cli.js    197 L  headless CLI (--no-db, --history, --prune)
-src/arr.js    125 L  Sonarr/Radarr/SABnzbd client  ← NEW this session
-public/index.html 173 L | public/app.js 467 L | public/style.css 215 L ← REWRITTEN this session
-data/subtitles.db ~71 MB (5 scans, 34,083 item rows, WAL mode)
+src/cli.js    197 L   headless CLI (--no-db, --history, --prune)
+src/arr.js    ~250 L  Sonarr/Radarr/Lidarr/SABnzbd client (status, queue, clearQueue,
+                     clearSabQueue, lookup, lidarrArtists, lidarrRootFolders, hostPathFor)
+public/index.html ~420 L | public/app.js ~1,700 L | public/style.css ~750 L
+data/subtitles.db (working copy on disk, untracked)
 data/probe-cache.json ~1.4 MB
 ```
 
 `src/arr.js` header documents the `config.json` → `arr` contract. **API keys are never stored
 in config.json** — they are read from the environment (`ARR_SONARR_KEY`, `ARR_RADARR_KEY`,
-`ARR_SABNZBD_KEY`) because config.json is served by the app.
+`ARR_SABNZBD_KEY`, `ARR_LIDARR_KEY`) because config.json is served by the app. Lidarr uses
+API v1 (`/api/v1/...`); Sonarr/Radarr use v3; SABnzbd authenticates with an `apikey` query
+parameter (handled inside `arrFetch()`).
 
 ---
 
@@ -100,7 +119,9 @@ Added this session:
     { "name": "Movies", "type": "movie", "path": "/mnt/kraushouse/Plex/Movies",
       "requiredLanguages": ["eng","spa"], "optionalLanguages": ["fre","ger","ita","por"] },
     { "name": "TV", "type": "show", "path": "/mnt/kraushouse/Plex/TV",
-      "requiredLanguages": ["eng","spa"], "optionalLanguages": [...], "probeEmbedded": false }
+      "requiredLanguages": ["eng","spa"], "optionalLanguages": [...], "probeEmbedded": false },
+    { "name": "Music", "type": "music", "path": "/mnt/kraushouse/Plex/Music",
+      "requiredLanguages": [], "optionalLanguages": [] }
   ],
   "probeEmbedded": true, "probeConcurrency": 8, "probeCache": "data/probe-cache.json",
   "database": "data/subtitles.db", "keepScans": 30,
@@ -109,11 +130,15 @@ Added this session:
     "enabled": true,
     "sonarr":  { "url": "http://10.10.1.165:8083" },
     "radarr":  { "url": "http://10.10.1.165:8082" },
+    "lidarr":  { "url": "http://10.10.1.165:8686" },
     "sabnzbd": { "url": "http://10.10.1.165:8084" },
+    "bazarr":  { "url": "http://10.10.1.165:6767" },
     "rootMappings": [
       { "root": "/mnt/kraushouse/Plex/Movies", "app": "radarr" },
-      { "root": "/mnt/kraushouse/Plex/TV",     "app": "sonarr" }
-    ]
+      { "root": "/mnt/kraushouse/Plex/TV",     "app": "sonarr" },
+      { "root": "/mnt/kraushouse/Plex/Music",  "app": "lidarr" }
+    ],
+    "musicRemap": { "from": "/mnt/music", "to": "/mnt/kraushouse/Plex/Music" }
   }
 }
 ```
@@ -489,3 +514,133 @@ plus the Specials phantom are resolved.
 - Optionally grab the missing Action finale S02E27 via Sonarr search.
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
+
+---
+
+## 17. Dashboard rebuild + per-app download cards (2026-12-16T20:00Z)
+
+**Completed:** dashboard rebuilt around KPI cards, attention panels, and a per-app
+Downloads section.
+
+### What was built
+1. **KPI cards** — overall subtitle coverage, TV episodes on disk, per-library coverage
+   meters with per-language have/missing counts.
+2. **Attention panels** — "TV — missing files" (top shows by missing-episode count with
+   per-show **Grab** buttons driving Sonarr) and "Movies — missing subtitles" (top offenders).
+3. **Downloads section** — one card per app with live status and queue viewer. Initially a
+   single combined view; reworked into **per-app cards** (Sonarr, Radarr, SABnzbd) after
+   the per-app Clear request (§18).
+4. **Scanning & automation panel** — auto-sync schedule toggle/interval, "Run sync now".
+5. **Libraries, scan history & maintenance** — collapsible panel with the old
+   connect-a-folder / scan-history / warnings UI moved out of the main dashboard flow.
+
+### Key decisions
+- Grab is **Sonarr-only** in the Find Shows / TV attention panel (user directive: "in that
+  tab we only want it for sonarr we dont want it for both things") — no Bazarr subtitle-fetch
+  path on Grab buttons.
+- Per-app download cards: each queue card carries its own status/count/Clear (see §18).
+
+### Git commits
+- `ff92c08` — dashboard rebuild (KPI cards, attention panels, downloads)
+- `08dd5ba` — per-app download cards
+- `09fcfde` — episodesOf() range cap 5 → 30 (fixes truncated episode lists)
+
+---
+
+## 18. Downloads: Clear queues + Block bad grabs, then per-app (2026-12-16T21:00Z)
+
+**Completed:** durable "block bad grabs" control and per-app queue Clear buttons.
+
+### Block bad grabs
+- Sonarr's custom-format score (Reject AndreMor samples, -100) only **deprioritizes**; with a
+  single indexer (NZBgeek, id 1) there is no competing release, so samples still got grabbed.
+- Fix: Sonarr **release profile** id 2 "block AndreMor samples", `ignored: ["AndreMor"]`,
+  enabled — a hard pre-grab rejection. `POST /api/arr/block` re-asserts it idempotently
+  (creates if missing, merges extra terms, re-enables). Verified: `0 reports downloaded`
+  since enabling; a 270 MB AndreMor "episode" that was 157 s long (ffprobe) is now rejected.
+- Custom format id 1 kept as defense-in-depth.
+
+### Per-app Clear buttons
+- User directive (verbatim): "for the clear ques button we will need one for each app i dont
+  want it doing it to everyone" — each `.queue-head` has its own Clear button; the global
+  button was removed outright.
+- `POST /api/arr/queue/clear` honours `apps: [app]`:
+  - Sonarr/Radarr/Lidarr: `DELETE /api/v{3,1}/queue/{id}?deleteFiles=true` per item (v4's
+    collection DELETE returns 405, RemoveQueue command 500). **Empirically proven** that
+    `deleteFiles=true` removes the output directory too (Santa.Paws queue item cleared and
+    its folder deleted from `/mnt/downloads-local`).
+  - SABnzbd: `GET/POST /api?mode=delete&name=<nzo_id>&delcat=1&output=json` via
+    `clearSabQueue()` (its queue API is entirely different).
+- File-gone verification (`filesStillPresent`) is gated on a configured `downloadRemap` —
+  container paths (`/mnt/downloads/...`) don't exist on the host otherwise.
+- UI: `clearQueuesFor(app)` with per-app confirm, button disable, and `#dash-queue-msg`
+  feedback. Verified all three (later four incl. Lidarr) clears independently via API and
+  browser.
+
+### Git commits
+- `0f5bcfb` — Downloads: Clear queues button (removes items + leftover files) and Block bad grabs button
+- `eadffc4` — Downloads: per-app Clear buttons (one per queue card, not all-at-once)
+
+---
+
+## 19. Lidarr + Music tab (2026-12-16T22:00Z)
+
+**Completed:** Lidarr integrated end-to-end; new Music tab; dashboard gains a Lidarr queue
+card and an incomplete-artists panel.
+
+### What was built
+1. **`src/arr.js`** — Lidarr support throughout: `DEFAULTS.lidarr` (`:8686`), `arrCfg`
+   url map, `keyFor()` → `ARR_LIDARR_KEY`, v1 status/queue paths (`/api/v1/system/status`,
+   `/api/v1/queue`), version-aware queue DELETE (`clearQueue` uses `/api/v1` for lidarr),
+   `lidarrArtists()`, `lidarrRootFolders()`, lookup endpoint `/api/v1/artist/lookup`.
+2. **`server.js`** — new endpoints:
+   - `GET /api/lidarr/artists` — all artists with stats (albumCount, trackFileCount/
+     totalTrackCount, percentOfTracks, sizeOnDisk), `hostPath` via `arr.musicRemap`,
+     `onDisk` cross-check, plus a summary block (complete/incomplete/tracksMissing/
+     sizeOnDisk/notOnDisk).
+   - `GET /api/lidarr/lookup?term=` — artist metadata search (12 results).
+   - `GET /api/lidarr/rootfolders` — Lidarr's root folder config (used by add).
+   - `POST /api/lidarr/add` — add artist (foreignArtistId + artistName; root folder and
+     default profiles from `/api/v1/rootfolder`).
+   - `/api/arr/status`, `/api/arr/queue`, `/api/arr/queue/clear` now include `lidarr`.
+3. **`public/index.html` / `app.js`** — Music tab (Artists + Find Artists sub-tabs),
+   dashboard "Music — incomplete artists" panel, fourth queue card with its own Clear
+   button, `music` option in the add-library type dropdown.
+4. **`src/scan.js`** — `music` library type recognized in `normalizeLibrary()`; `scanAll()`
+   **skips** music-type libraries (subtitle scanning is meaningless for audio; the Music
+   tab is Lidarr-driven).
+
+### Path namespace fix
+Lidarr reports artist paths as `/mnt/music/…` (its container view) while the host sees
+`/mnt/kraushouse/Plex/Music/…`. New config key **`arr.musicRemap: {from, to}`** translates
+so the on-disk cross-check works (same pattern as `downloadRemap` for downloads).
+
+### Production changes (CT 101)
+- `.env`: `ARR_LIDARR_URL` + `ARR_LIDARR_KEY` appended. (First attempt through nested shell
+  quoting wrote **empty values** — caught by the 401s, fixed by piping values through a
+  pushed temp file. Lesson: don't pass secrets through multi-level `ssh … bash -c` quoting.)
+- `config.json`: `arr.lidarr.url`, `arr.musicRemap`, Music rootMapping, and a `Music`
+  library entry (`type: music`).
+
+### Verified (live, not claims)
+- `/api/arr/status` → lidarr `{ok: true, status: 200}`.
+- `/api/lidarr/artists` → 155 artists; summary: 46 complete, 107 incomplete, 10,675 tracks
+  missing, 428 GB on disk, 30 not on disk. First artist maps `/mnt/music/10 Years` →
+  `/mnt/kraushouse/Plex/Music/10 Years`, `onDisk: true`.
+- `/api/lidarr/lookup?term=Daft Punk` → 10 results. `/api/lidarr/rootfolders` → Music
+  (`/mnt/music`). `/api/arr/queue?app=lidarr` → 27 records.
+- Browser: Music tab renders all 155 artists; search filter works ("abbath" → Black
+  Sabbath); Find Artists search + Add buttons render (Add not clicked — would modify the
+  real library); dashboard shows the Lidarr card (UP, 27 items) and incomplete-artists panel.
+- Lidarr version **3.1.6.5079** (build 2026-09-14), API v1.
+
+### Git commit
+- `4f4b2cd` — Lidarr + Music tab: artists endpoint, dashboard queue card + incomplete-artists
+  panel, Music tab with search/add
+
+### Next steps
+- Music library is registered but deliberately not subtitle-scanned; a filesystem-vs-Lidarr
+  disk cross-check is a possible small add-on (the `onDisk` column already hints at it).
+- Decide on embedded probing for TV (item 6.2) — still the single biggest accuracy gain.
+- Wire real downloader control beyond queue clear: pause/resume SABnzbd, manual search on
+  an already-added title.
