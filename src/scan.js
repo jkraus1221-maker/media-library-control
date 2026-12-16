@@ -110,7 +110,7 @@ function normalizeLibrary(lib, root, defaultRequired, defaultOptional) {
   }));
   return {
     name: lib.name || path.basename(String(lib.path || 'library')),
-    type: lib.type === 'show' || lib.type === 'tv' ? 'show' : 'movie',
+    type: lib.type === 'show' || lib.type === 'tv' ? 'show' : lib.type === 'music' ? 'music' : 'movie',
     path: path.resolve(root, String(lib.path || '.')),
     requiredLanguages: required,
     optionalLanguages: optional,
@@ -434,6 +434,7 @@ async function scanAll(cfg, opts = {}) {
   }
 
   for (const lib of libsToScan) {
+    if (lib.type === 'music') continue; // music is Lidarr-driven; no subtitle scan
     if (!fs.existsSync(lib.path)) {
       warnings.push(`Library path does not exist: ${lib.name} -> ${lib.path}`);
       continue;

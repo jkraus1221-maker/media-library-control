@@ -22,6 +22,7 @@
   <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
   <button class="tab-btn" data-tab="movies">Movies</button>
   <button class="tab-btn" data-tab="tv">TV Shows</button>
+  <button class="tab-btn" data-tab="music">Music</button>
 </nav>
 
 <!-- ============ DASHBOARD ============ -->
@@ -38,6 +39,10 @@
     <section class="panel">
       <h2>Movies — missing subtitles</h2>
       <div id="dash-movie-attention" class="muted small">Loading…</div>
+    </section>
+    <section class="panel">
+      <h2>Music — incomplete artists <span class="muted small">· from Lidarr</span></h2>
+      <div id="dash-music-attention" class="muted small">Loading…</div>
     </section>
   </div>
 
@@ -61,6 +66,10 @@
       <div class="queue-card">
         <div class="queue-head"><b>SABnzbd</b> <span id="queue-status-sabnzbd" class="tag">…</span> <span id="queue-count-sabnzbd" class="muted small"></span> <button id="queue-clear-sabnzbd" class="btn-sm danger mini" title="Clear the sabnzbd queue and delete its leftover files">Clear</button></div>
         <div id="queue-sabnzbd" class="muted small">Loading…</div>
+      </div>
+      <div class="queue-card">
+        <div class="queue-head"><b>Lidarr</b> <span id="queue-status-lidarr" class="tag">…</span> <span id="queue-count-lidarr" class="muted small"></span> <button id="queue-clear-lidarr" class="btn-sm danger mini" title="Clear the lidarr queue and delete its leftover files">Clear</button></div>
+        <div id="queue-lidarr" class="muted small">Loading…</div>
       </div>
     </div>
   </section>
@@ -110,6 +119,7 @@
       <select id="new-type">
         <option value="movie">Movies</option>
         <option value="show">TV shows</option>
+        <option value="music">Music</option>
       </select>
       <input id="new-langs" type="text" placeholder="Required languages (eng, spa)" value="eng, spa" style="flex:1 1 200px">
       <label class="check"><input type="checkbox" id="new-save"> keep in config.json</label>
@@ -357,6 +367,54 @@
         <button id="tv-arr-add" class="primary" disabled>Add to Sonarr</button>
       </div>
       <div id="tv-arr-add-out" class="handoff hidden"></div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ MUSIC ============ -->
+<div class="tab-panel" id="tab-music">
+  <nav class="sub-tabs">
+    <button class="sub-tab-btn active" data-subtab="music-artists">Artists</button>
+    <button class="sub-tab-btn" data-subtab="music-find">Find Artists</button>
+  </nav>
+
+  <!-- Sub-tab: Artists -->
+  <div class="sub-tab-panel active" id="music-artists">
+    <section class="panel">
+      <h2>Artist status</h2>
+      <p class="muted small">Every artist Lidarr tracks, its track completion, and whether the artist folder is on disk.</p>
+      <div class="filters">
+        <input id="lidarr-q" type="search" placeholder="Search artist…">
+        <select id="lidarr-filter">
+          <option value="all" selected>All artists</option>
+          <option value="incomplete">Only incomplete</option>
+          <option value="complete">Only complete</option>
+          <option value="notondisk">Only not on disk</option>
+        </select>
+        <button id="lidarr-refresh">Refresh</button>
+      </div>
+      <div id="lidarr-summary" class="muted small"></div>
+      <div id="lidarr-meta" class="muted small"></div>
+      <table id="lidarr-table">
+        <thead>
+          <tr>
+            <th>Artist</th><th>Albums</th><th>Tracks</th><th>Complete</th><th>Size</th><th>On disk</th><th>Monitored</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- Sub-tab: Find Artists -->
+  <div class="sub-tab-panel" id="music-find">
+    <section class="panel">
+      <h2>Search Lidarr for artists</h2>
+      <div class="filters">
+        <input id="music-arr-search" type="search" placeholder="Search for an artist…" style="flex:2 1 400px">
+        <button id="music-arr-search-btn" class="primary">Search</button>
+      </div>
+      <div id="music-arr-results" class="muted small"></div>
     </section>
   </div>
 </div>

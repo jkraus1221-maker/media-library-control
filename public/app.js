@@ -35,6 +35,7 @@ function showTab(name) {
   if (name === 'movies' || name === 'tv') loadList(name);
   if (name === 'movies') loadUntagged();
   if (name === 'tv') loadShowStatus();
+  if (name === 'music') loadLidarrArtists();
   if (name === 'dashboard') loadDashExtras();
 }
 
@@ -83,6 +84,7 @@ function renderSummary() {
 async function loadDashExtras() {
   loadDashAttention();
   loadDashQueues();
+  loadDashMusic();
 }
 
 async function loadDashAttention() {
@@ -126,7 +128,7 @@ async function loadDashAttention() {
 }
 
 async function loadDashQueues() {
-  const boxes = { sonarr: $('#queue-sonarr'), radarr: $('#queue-radarr'), sabnzbd: $('#queue-sabnzbd') };
+  const boxes = { sonarr: $('#queue-sonarr'), radarr: $('#queue-radarr'), sabnzbd: $('#queue-sabnzbd'), lidarr: $('#queue-lidarr') };
   for (const el of Object.values(boxes)) if (el) el.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const st = await api('/api/arr/status');
@@ -142,7 +144,7 @@ async function loadDashQueues() {
         tag.title = s.ok ? '' : (s.error || 'status ' + s.status);
       }
     }
-    for (const app of ['sonarr', 'radarr', 'sabnzbd']) {
+    for (const app of ['sonarr', 'radarr', 'sabnzbd', 'lidarr']) {
       const box = boxes[app];
       const countEl = $(`#queue-count-${app}`);
       if (!box) continue;
@@ -159,7 +161,7 @@ async function loadDashQueues() {
           const recs = data.records || [];
           if (countEl) countEl.textContent = `${data.totalRecords || 0} item(s)`;
           box.innerHTML = recs.length
-            ? `<table class="dash-table"><tbody>${recs.slice(0, 8).map((r) => `<tr><td>${esc(r.title)}</td><td>${esc(r.status || '')}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('')}</tbody></table>`
+            ? `<table class="dash-table"><tbody>${recs.slice(0, 8).map((r) => `<tr><td>${esc(r.title || r.artistName || '—')}</td><td>${esc(r.status || '')}</td><td>${Math.round((r.size || 0) > 0 ? (100 - (r.sizeleft || 0) / r.size * 100) : 0)}%</td></tr>`).join('')}</tbody></table>`
             : '<p class="muted">empty</p>';
         }
       } catch (err) {
@@ -181,7 +183,7 @@ function dashMsg(text, cls) {
 async function clearQueuesFor(app) {
   const btn = $(`#queue-clear-${app}`);
   if (!btn) return;
-  const label = { sonarr: 'Sonarr', radarr: 'Radarr', sabnzbd: 'SABnzbd' }[app] || app;
+  const label = { sonarr: 'Sonarr', radarr: 'Radarr', sabnzbd: 'SABnzbd', lidarr: 'Lidarr' }[app] || app;
   const extra = app === 'sabnzbd' ? ' and its category folder' : ' and delete the leftover download files';
   if (!confirm(`Clear the ${label} queue${extra}? This cannot be undone.`)) return;
   btn.disabled = true;
@@ -225,6 +227,122 @@ async function blockBadGrabs() {
   } finally {
     btn.disabled = false;
     btn.textContent = orig;
+  }
+}
+
+/* ---------- Music (Lidarr) ---------- */
+let lidarrState = { artists: [], summary: null, q: '', filter: 'all' };
+
+async function loadLidarrArtists() {
+  const meta = $('#lidarr-meta');
+  if (meta) meta.textContent = 'Loading Lidarr artists…';
+  try {
+    const data = await api('/api/lidarr/artists');
+    if (data.enabled === false) { if (meta) meta.textContent = '*arr integration is disabled.'; return; }
+    lidarrState.artists = data.artists || [];
+    lidarrState.summary = data.summary || null;
+    renderLidarrArtists();
+  } catch (err) {
+    if (meta) meta.textContent = `Error: ${err.message}`;
+  }
+}
+
+function renderLidarrArtists() {
+  const tbody = $('#lidarr-table tbody');
+  if (!tbody) return;
+  const q = lidarrState.q.trim().toLowerCase();
+  const rows = lidarrState.artists.filter((a) => {
+    if (q && !(a.artistName || '').toLowerCase().includes(q)) return false;
+    if (lidarrState.filter === 'incomplete') return a.percentOfTracks !== null && a.percentOfTracks < 100;
+    if (lidarrState.filter === 'complete') return a.percentOfTracks === 100;
+    if (lidarrState.filter === 'notondisk') return a.onDisk === false;
+    return true;
+  });
+  tbody.innerHTML = rows.map((a) => {
+    const pct = a.percentOfTracks;
+    const badge = pct === null ? '' : pct >= 80 ? 'high' : pct >= 40 ? 'mid' : 'low';
+    const tracks = a.trackFileCount !== null && a.totalTrackCount !== null ? `${a.trackFileCount} / ${a.totalTrackCount}` : '—';
+    const size = a.sizeOnDisk ? `${(a.sizeOnDisk / 1024 / 1024 / 1024).toFixed(1)} GB` : '—';
+    const onDisk = a.onDisk === null ? '<span class="muted">—</span>' : a.onDisk ? '<span class="good">yes</span>' : '<span class="bad">no</span>';
+    return `<tr>
+      <td class="title"><b>${esc(a.artistName)}</b><div class="muted small mono">${esc(a.hostPath || a.path || '')}</div></td>
+      <td>${a.albumCount ?? '—'}</td>
+      <td>${tracks}</td>
+      <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
+      <td>${size}</td>
+      <td>${onDisk}</td>
+      <td>${a.monitored ? '<span class="tag good">monitored</span>' : '<span class="tag warn">unmonitored</span>'}</td>
+    </tr>`;
+  }).join('');
+  const meta = $('#lidarr-meta');
+  if (meta) meta.textContent = `${rows.length} artist(s)`;
+  const s = lidarrState.summary;
+  const sum = $('#lidarr-summary');
+  if (sum && s) {
+    sum.textContent = `${s.artists} artists · ${s.complete} complete · ${s.incomplete} incomplete · ${s.tracksMissing} track(s) missing` + (s.notOnDisk ? ` · ${s.notOnDisk} not on disk` : '');
+  }
+}
+
+async function loadDashMusic() {
+  const box = $('#dash-music-attention');
+  try {
+    const data = await api('/api/lidarr/artists');
+    if (data.enabled === false) { if (box) box.innerHTML = '<span class="muted">*arr integration is disabled.</span>'; return; }
+    const rows = (data.artists || [])
+      .filter((a) => a.percentOfTracks !== null && a.percentOfTracks < 100)
+      .sort((a, b) => ((b.totalTrackCount || 0) - (b.trackFileCount || 0)) - ((a.totalTrackCount || 0) - (a.trackFileCount || 0)))
+      .slice(0, 12);
+    if (!box) return;
+    box.innerHTML = rows.length
+      ? `<table class="dash-table"><tbody>` + rows.map((a) => `<tr>
+          <td class="title">${esc(a.artistName)}</td>
+          <td><span class="bad">${Math.max(0, (a.totalTrackCount || 0) - (a.trackFileCount || 0))}</span> track(s)</td>
+          <td>${a.percentOfTracks}%</td>
+        </tr>`).join('') + '</tbody></table>'
+      : '<p class="good">Every Lidarr artist is 100% complete.</p>';
+  } catch (err) {
+    if (box) box.innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+  }
+}
+
+async function lidarrSearchArtists() {
+  const input = $('#music-arr-search');
+  const out = $('#music-arr-results');
+  const term = (input && input.value || '').trim();
+  if (!term) { if (out) out.textContent = 'Type something to search.'; return; }
+  if (out) out.textContent = `Searching Lidarr for "${term}"…`;
+  try {
+    const data = await api(`/api/lidarr/lookup?term=${encodeURIComponent(term)}`);
+    if (data.enabled === false) { if (out) out.textContent = '*arr integration is not enabled.'; return; }
+    const results = data.results || [];
+    if (!results.length) { if (out) out.textContent = 'No matches found.'; return; }
+    if (out) out.innerHTML = results.map((r, idx) => `
+      <div class="arr-result" style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);">
+        <div style="flex:1;">
+          <div><b>${esc(r.artistName)}</b>${r.disambiguation ? ` <span class="muted small">${esc(r.disambiguation)}</span>` : ''}</div>
+        </div>
+        <button class="arr-add-btn" data-idx="${idx}">Add</button>
+      </div>`).join('');
+    out.querySelectorAll('.arr-add-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = results[Number(btn.dataset.idx)];
+        btn.disabled = true;
+        btn.textContent = 'Adding…';
+        try {
+          const res = await api('/api/lidarr/add', {
+            method: 'POST',
+            body: JSON.stringify({ foreignArtistId: r.foreignArtistId, artistName: r.artistName }),
+          });
+          if (res.error) { btn.textContent = 'Failed'; btn.title = `${res.error} ${res.detail || ''}`; return; }
+          btn.textContent = '✓ Added';
+        } catch (err) {
+          btn.textContent = 'Error';
+          btn.title = err.message;
+        }
+      });
+    });
+  } catch (err) {
+    if (out) out.textContent = `Error: ${err.message}`;
   }
 }
 
@@ -1514,6 +1632,12 @@ function wire() {
   $('#queue-clear-radarr')?.addEventListener('click', () => clearQueuesFor('radarr'));
   $('#queue-clear-sabnzbd')?.addEventListener('click', () => clearQueuesFor('sabnzbd'));
   $('#dash-block-bad')?.addEventListener('click', blockBadGrabs);
+  $('#queue-clear-lidarr')?.addEventListener('click', () => clearQueuesFor('lidarr'));
+  $('#lidarr-refresh')?.addEventListener('click', loadLidarrArtists);
+  $('#lidarr-q')?.addEventListener('input', () => { lidarrState.q = $('#lidarr-q').value; renderLidarrArtists(); });
+  $('#lidarr-filter')?.addEventListener('change', () => { lidarrState.filter = $('#lidarr-filter').value; renderLidarrArtists(); });
+  $('#music-arr-search-btn')?.addEventListener('click', lidarrSearchArtists);
+  $('#music-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') lidarrSearchArtists(); });
 }
 
 /* ---------- init ---------- */
@@ -1536,7 +1660,7 @@ function wire() {
 
   let saved = 'dashboard';
   try { saved = localStorage.getItem('mlc-tab') || 'dashboard'; } catch (e) { /* ignore */ }
-  showTab(['dashboard', 'movies', 'tv'].includes(saved) ? saved : 'dashboard');
+  showTab(['dashboard', 'movies', 'tv', 'music'].includes(saved) ? saved : 'dashboard');
   if (state.tab === 'dashboard') {
     loadList('movies');
     loadList('tv');

@@ -3,21 +3,22 @@
 const fs = require('fs');
 
 /**
- * *arr stack integration (Sonarr / Radarr + SABnzbd).
+ * *arr stack integration (Sonarr / Radarr / Lidarr + SABnzbd).
  *
  * Config shape (lives in config.json under "arr"):
  *   "arr": {
  *     "enabled": true,
  *     "sonarr": { "url": "http://10.10.1.165:8083" },
  *     "radarr": { "url": "http://10.10.1.165:8082" },
- *     "sabnzbd": { "url": "http://10.10.1.165:8084" }
+ *     "sabnzbd": { "url": "http://10.10.1.165:8084" },
+ *     "lidarr": { "url": "http://10.10.1.165:8686" }
  *   }
  *
  * API keys are NEVER stored here — they are read from the environment
- * (ARR_SONARR_KEY, ARR_RADARR_KEY, ARR_SABNZBD_KEY, the profile .env).
+ * (ARR_SONARR_KEY, ARR_RADARR_KEY, ARR_SABNZBD_KEY, ARR_LIDARR_KEY, the profile .env).
  */
 
-const DEFAULTS = { sonarr: 'http://10.10.1.165:8083', radarr: 'http://10.10.1.165:8082', sabnzbd: 'http://10.10.1.165:8084' };
+const DEFAULTS = { sonarr: 'http://10.10.1.165:8083', radarr: 'http://10.10.1.165:8082', sabnzbd: 'http://10.10.1.165:8084', lidarr: 'http://10.10.1.165:8686' };
 
 // *arr root path -> which app owns it. Order matters: most specific first.
 const DEFAULT_MAPPINGS = [
@@ -32,14 +33,16 @@ function arrCfg(cfg) {
     sonarr: (a.sonarr && a.sonarr.url) || DEFAULTS.sonarr,
     radarr: (a.radarr && a.radarr.url) || DEFAULTS.radarr,
     sabnzbd: (a.sabnzbd && a.sabnzbd.url) || DEFAULTS.sabnzbd,
+    lidarr: (a.lidarr && a.lidarr.url) || DEFAULTS.lidarr,
   };
   const rootMappings = Array.isArray(a.rootMappings) && a.rootMappings.length ? a.rootMappings : DEFAULT_MAPPINGS;
   const downloadRemap = (a.downloadRemap && a.downloadRemap.from && a.downloadRemap.to) ? a.downloadRemap : null;
-  return { enabled, urls, rootMappings, downloadRemap };
+  const musicRemap = (a.musicRemap && a.musicRemap.from && a.musicRemap.to) ? a.musicRemap : null;
+  return { enabled, urls, rootMappings, downloadRemap, musicRemap };
 }
 
 function keyFor(app) {
-  const name = { sonarr: 'ARR_SONARR_KEY', radarr: 'ARR_RADARR_KEY', sabnzbd: 'ARR_SABNZBD_KEY' }[app];
+  const name = { sonarr: 'ARR_SONARR_KEY', radarr: 'ARR_RADARR_KEY', sabnzbd: 'ARR_SABNZBD_KEY', lidarr: 'ARR_LIDARR_KEY' }[app];
   return process.env[name] || '';
 }
 
@@ -82,7 +85,8 @@ function ownerApp(cfg, item) {
 
 async function systemStatus(app) {
   try {
-    const res = await arrFetch(app, app === 'sabnzbd' ? '/api?mode=version' : '/api/v3/system/status');
+    const ep = app === 'sabnzbd' ? '/api?mode=version' : app === 'lidarr' ? '/api/v1/system/status' : '/api/v3/system/status';
+    const res = await arrFetch(app, ep);
     return { app, ok: res.ok, status: res.status };
   } catch (err) {
     return { app, ok: false, error: err.message };
@@ -90,14 +94,14 @@ async function systemStatus(app) {
 }
 
 async function queue(app) {
-  const p = app === 'sabnzbd' ? '/api?mode=queue' : '/api/v3/queue?pageSize=50';
+  const p = app === 'sabnzbd' ? '/api?mode=queue' : app === 'lidarr' ? '/api/v1/queue?pageSize=50' : '/api/v3/queue?pageSize=50';
   const res = await arrFetch(app, p);
   if (!res.ok) throw new Error(`${app} queue returned ${res.status}`);
   return res.json();
 }
 
 async function lookup(app, term) {
-  const ep = app === 'sonarr' ? '/api/v3/series/lookup' : '/api/v3/movie/lookup';
+  const ep = app === 'sonarr' ? '/api/v3/series/lookup' : app === 'lidarr' ? '/api/v1/artist/lookup' : '/api/v3/movie/lookup';
   const res = await arrFetch(app, `${ep}?term=${encodeURIComponent(term)}`);
   if (!res.ok) throw new Error(`${app} lookup returned ${res.status}`);
   return res.json();
@@ -137,6 +141,22 @@ async function sonarrSeries() {
 
 
 
+/** All artists in Lidarr, with per-artist file/album stats. */
+async function lidarrArtists() {
+  const res = await arrFetch('lidarr', '/api/v1/artist?pageSize=500');
+  if (!res.ok) throw new Error(`lidarr artist returned ${res.status}`);
+  const list = await res.json();
+  return Array.isArray(list) ? list : [];
+}
+
+/** Lidarr root folders (the music library roots as Lidarr sees them). */
+async function lidarrRootFolders() {
+  const res = await arrFetch('lidarr', '/api/v1/rootfolder');
+  if (!res.ok) throw new Error(`lidarr rootfolder returned ${res.status}`);
+  const list = await res.json();
+  return Array.isArray(list) ? list : [];
+}
+
 /**
  * Remove every record from an *arr queue (Sonarr/Radarr).
  * Sonarr v4 has no bulk-clear endpoint that works, so we delete each item
@@ -152,8 +172,9 @@ async function clearQueue(app, { deleteFiles = true } = {}) {
   for (const rec of records) {
     if (!rec || rec.id === undefined || rec.id === null) continue;
     const path = deleteFiles ? `?deleteFiles=true` : '';
+    const qprefix = app === 'lidarr' ? '/api/v1' : '/api/v3';
     try {
-      const res = await arrFetch(app, `/api/v3/queue/${rec.id}${path}`, { method: 'DELETE' });
+      const res = await arrFetch(app, `${qprefix}/queue/${rec.id}${path}`, { method: 'DELETE' });
       if (res.ok) removed += 1;
       else errors.push({ id: rec.id, title: rec.title, status: res.status });
     } catch (err) {
@@ -207,4 +228,4 @@ function pathExists(hostPath) {
   try { return fs.existsSync(hostPath); } catch { return false; }
 }
 
-module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, arrFetch, keyFor, arrCfg };
+module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, lidarrArtists, lidarrRootFolders, arrFetch, keyFor, arrCfg };

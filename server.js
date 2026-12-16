@@ -599,7 +599,7 @@ const server = http.createServer(async (req, res) => {
     // ---------- *arr integration ----------
     if (p === '/api/arr/status') {
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
-      const apps = ['sonarr', 'radarr', 'sabnzbd'];
+      const apps = ['sonarr', 'radarr', 'sabnzbd', 'lidarr'];
       const out = {};
       for (const app of apps) out[app] = await arr.systemStatus(app);
       return send(res, 200, { enabled: true, apps: out });
@@ -641,7 +641,7 @@ const server = http.createServer(async (req, res) => {
           }
           continue;
         }
-        if (!['sonarr', 'radarr'].includes(app)) { out.apps[app] = { skipped: true, reason: 'not a queue app' }; continue; }
+        if (!['sonarr', 'radarr', 'lidarr'].includes(app)) { out.apps[app] = { skipped: true, reason: 'not a queue app' }; continue; }
         try {
           // Capture output paths BEFORE clearing so we can check they're gone.
           let before = [];
@@ -711,6 +711,110 @@ const server = http.createServer(async (req, res) => {
           ignored: profile.ignored || terms,
           message: `Blocking ${ (profile.ignored || terms).length } release group(s) before they download`,
         });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+
+    // ---------- Lidarr / music ----------
+    if (p === '/api/lidarr/artists') {
+      // Lidarr artists with completion stats, cross-checked against the host
+      // music folder when arr.musicRemap ({from,to}) is configured.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      try {
+        const artists = await arr.lidarrArtists();
+        const remap = (arrInfo.musicRemap) || null;
+        const out = artists.map((a) => {
+          const s = a.statistics || {};
+          const hostPath = remap && a.path && a.path.startsWith(remap.from)
+            ? remap.to + a.path.slice(remap.from.length)
+            : a.path;
+          return {
+            id: a.id,
+            artistName: a.artistName || a.title || '',
+            path: a.path || null,
+            hostPath,
+            onDisk: remap ? arr.pathExists(hostPath) : null,
+            monitored: a.monitored === true,
+            albumCount: s.albumCount ?? null,
+            trackFileCount: s.trackFileCount ?? null,
+            trackCount: s.trackCount ?? null,
+            totalTrackCount: s.totalTrackCount ?? null,
+            percentOfTracks: typeof s.percentOfTracks === 'number' ? Math.round(s.percentOfTracks * 10) / 10 : null,
+            sizeOnDisk: s.sizeOnDisk ?? null,
+          };
+        });
+        const summary = {
+          artists: out.length,
+          complete: out.filter((a) => a.percentOfTracks === 100).length,
+          incomplete: out.filter((a) => a.percentOfTracks !== null && a.percentOfTracks < 100).length,
+          tracksMissing: out.reduce((n, a) => n + Math.max(0, (a.totalTrackCount || 0) - (a.trackFileCount || 0)), 0),
+          sizeOnDisk: out.reduce((n, a) => n + (a.sizeOnDisk || 0), 0),
+          notOnDisk: out.filter((a) => a.onDisk === false).length,
+        };
+        return send(res, 200, { enabled: true, artists: out, summary });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    if (p === '/api/lidarr/lookup' && req.method === 'GET') {
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const term = url.searchParams.get('term') || '';
+      if (!term) return send(res, 400, { error: 'term is required' });
+      try {
+        const results = await arr.lookup('lidarr', term);
+        const list = Array.isArray(results) ? results : [];
+        return send(res, 200, { results: list.slice(0, 12).map((r) => ({
+          artistName: r.artistName || r.title || '',
+          foreignArtistId: r.foreignArtistId || null,
+          disambiguation: r.disambiguation || '',
+        })) });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    if (p === '/api/lidarr/rootfolders' && req.method === 'GET') {
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      try {
+        const folders = await arr.lidarrRootFolders();
+        return send(res, 200, { folders: folders.map((f) => ({ name: f.name, path: f.path, qualityProfileId: f.defaultQualityProfileId ?? null, metadataProfileId: f.defaultMetadataProfileId ?? null })) });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
+    if (p === '/api/lidarr/add' && req.method === 'POST') {
+      // Add an artist to Lidarr. Body: { foreignArtistId, artistName, monitored? }.
+      // Root folder + default profiles come from Lidarr's own rootfolder config.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const body = await readBody(req);
+      const foreignArtistId = String(body.foreignArtistId || '').trim();
+      const artistName = String(body.artistName || '').trim();
+      if (!foreignArtistId || !artistName) return send(res, 400, { error: 'foreignArtistId and artistName are required' });
+      try {
+        const folders = await arr.lidarrRootFolders();
+        const folder = folders[0];
+        if (!folder) return send(res, 502, { error: 'no Lidarr root folders configured' });
+        const rec = {
+          artistName,
+          foreignArtistId,
+          rootFolderPath: folder.path,
+          qualityProfileId: body.qualityProfileId ?? folder.defaultQualityProfileId ?? 1,
+          metadataProfileId: folder.defaultMetadataProfileId ?? 1,
+          monitored: body.monitored !== false,
+          monitorNewItems: 'all',
+          addOptions: { monitor: 'all' },
+        };
+        const addRes = await arr.arrFetch('lidarr', '/api/v1/artist', { method: 'POST', body: JSON.stringify(rec) });
+        if (!addRes.ok) {
+          const detail = await addRes.text().catch(() => '');
+          return send(res, 502, { error: `lidarr add returned ${addRes.status}`, detail: detail.slice(0, 300) });
+        }
+        const added = await addRes.json().catch(() => null);
+        return send(res, 200, { ok: true, id: added && added.id, artistName });
       } catch (err) {
         return send(res, 502, { error: err.message });
       }
