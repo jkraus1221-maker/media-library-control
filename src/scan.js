@@ -255,7 +255,7 @@ function episodesOf(name, parentDir = '') {
       const season = Number(m[1]);
       let a = Number(m[2]), b = Number(m[3]);
       if (a > b) [a, b] = [b, a];
-      if (b - a + 1 > 5) return [{ season, episode: a, raw: m[0] }]; // implausible range -> first ep only
+      if (b - a + 1 > 30) return [{ season, episode: a, raw: m[0] }]; // implausible range -> first ep only
       const out = [];
       for (let n = a; n <= b; n++) out.push({ season, episode: n, raw: m[0] });
       return out;
