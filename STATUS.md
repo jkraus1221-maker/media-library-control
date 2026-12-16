@@ -409,6 +409,46 @@ TVDB-correct season numbering; Sonarr and Plex now see a single "Total Drama" sh
 - App rollup after fresh scan: "Justice League Unlimited" gone from "not in Sonarr" (now 2:
   Dragons - Race to the Edge, Specials).
 - Note: this show has real .srt sidecars, so it also benefits the subtitle-coverage scan.
+
+---
+
+## 15. Dragons: Race to the Edge merge (2026-12-16T00:20Z)
+
+**Completed:** "Dragons - Race to the Edge" merged into "Dragons" as seasons 3-8;
+"not in Sonarr" dropped 2 -> 1 (only "Specials" remains, which is a phantom folder).
+
+### What was wrong
+- Sonarr tracks **Dragons** (id 80, tvdb 261202) as ONE series with 128 episodes:
+  S0 specials (10), S1-S2 the 2012 series (40 eps), S3-S8 = **Race to the Edge** (78 eps).
+  RTTE is the sequel, not a separate show (lookup confirms tvdb 261202 is the only match).
+- Sonarr had S1/S2 (40 files) but RTTE lived in its own top-level folder with per-season
+  `S01..S06` numbering, so its 78 episodes were invisible (S3-S8 = 0 files).
+
+### Season map (verified: all 78 RTTE titles match Sonarr S3-S8 with a +2 offset)
+| Old folder | New location | Files |
+|---|---|---|
+| Dragons/Season 1 | unchanged (S1) | 20 |
+| Dragons/Season 2 | unchanged (S2) | 20 |
+| Race to the Edge/Season 1 | Dragons/Season 3 (S01->S03) | 13 |
+| Race to the Edge/Season 2 | Dragons/Season 4 (S02->S04) | 13 |
+| Race to the Edge/Season 3 | Dragons/Season 5 (S03->S05) | 13 |
+| Race to the Edge/Season 4 | Dragons/Season 6 (S04->S06) | 13 |
+| Race to the Edge/Season 5 | Dragons/Season 7 (S05->S07) | 13 |
+| Race to the Edge/Season 6 | Dragons/Season 8 (S06->S08) | 13 |
+
+- Each video moved with its `-thumb.jpg` (156 files total). Two files carry a "Proper"
+  suffix, preserved. New naming: `Dragons - S<nn>E<nn> - <title>[ Proper] WEBRip-1080p.mkv`.
+  RTTE folder removed after move. Same transaction-style script as the JLU/TD merges.
+
+### Sonarr actions
+1. `PUT /api/v3/series/80` — enabled monitoring for seasons 3-8 (path already correct).
+2. `POST /api/v3/command` RescanSeries -> **118 files, 100%** of the 118 aired episodes.
+
+### Verified results
+- Sonarr per-season file counts: S1 20, S2 20, S3-S8 13 each (118 total).
+- **Zero** monitored episodes missing a file. (128 total includes 10 unmonitored S0 specials.)
+- App rollup after fresh scan: "Dragons - Race to the Edge" gone from "not in Sonarr"
+  (now 1: Specials — a phantom folder, next target).
 - Optionally grab the missing Action finale S02E27 via Sonarr search.
 - Decide on embedded probing for TV (item 6.2) — the single biggest accuracy gain.
 - Wire real downloader control: grab/remove queue items, pause/resume SABnzbd, manual search on an already-added title.
