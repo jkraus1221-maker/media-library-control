@@ -45,7 +45,9 @@ function loadEnvFile(file) {
 
 function isUp(timeoutMs = 1500) {
   return new Promise((resolve) => {
-    const sock = net.connect(APP_PORT, '127.0.0.1');
+    let host;
+    try { host = new URL(API_BASE).hostname; } catch { host = '127.0.0.1'; }
+    const sock = net.connect(APP_PORT, host);
     const done = (v) => { sock.destroy(); resolve(v); };
     sock.setTimeout(timeoutMs);
     sock.on('connect', () => done(true));
