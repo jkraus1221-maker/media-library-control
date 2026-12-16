@@ -340,11 +340,16 @@ function seasonRowHtml(st, showName) {
   const gap = st.gapVsSonarr !== null && st.gapVsSonarr !== undefined
     ? (st.gapVsSonarr > 0 ? `<span class="bad">${st.gapVsSonarr}</span>` : '<span class="good">0</span>')
     : '—';
-  const note = st.hasGaps
-    ? (st.missing > 0 ? `${st.missing} missing` : st.partial > 0 ? `${st.partial} partial` : `${st.gapVsSonarr} not on disk`)
-    : '<span class="good">complete</span>';
-  const grabBtn = st.hasGaps
-    ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(showName)}, ${st.season}, this)" title="Grab missing episodes for season ${st.season}">Grab</button>`
+  // File gaps = episodes Sonarr expects that aren't on disk (what Grab fetches).
+  const fileGap = (st.gapVsSonarr !== null && st.gapVsSonarr !== undefined) ? st.gapVsSonarr : 0;
+  const subGap = st.missing + st.partial;
+  const note = fileGap > 0
+    ? `<span class="bad">${fileGap}</span> file(s) missing`
+    : subGap > 0
+      ? `<span class="muted small">${subGap} subtitle gap(s) — files all present</span>`
+      : '<span class="good">complete</span>';
+  const grabBtn = fileGap > 0
+    ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(showName)}, ${st.season}, this)" title="Grab ${fileGap} missing episode file(s) for season ${st.season}">Grab</button>`
     : '';
   return `<tr class="season-row">
       <td class="title">　S${String(st.season).padStart(2, '0')}</td>
@@ -384,6 +389,8 @@ function renderShowStatus() {
     const wantedCell = s.sonarr && s.sonarr.wanted !== null && s.sonarr.wanted !== undefined
       ? `${s.sonarr.wanted}`
       : (s.sonarr && s.sonarr.wantedError ? `<span class="bad" title="${esc(s.sonarr.wantedError)}">error</span>` : '—');
+    // Files missing = what Sonarr expects but is not on disk (what Grab fetches).
+    const fileMissing = (s.sonarr && typeof s.sonarr.missingVsSonarr === 'number') ? s.sonarr.missingVsSonarr : null;
     const seasonStats = s.seasonStats || [];
     const hasSeasonData = seasonStats.length > 0;
     const expanded = showsState.expanded.has(s.show);
@@ -394,13 +401,14 @@ function renderShowStatus() {
         <td class="title">${caret}<b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
         <td>${s.episodes}</td>
         <td><span class="coverage-badge ${badge}">${pct}%</span></td>
-        <td>${s.missing > 0 ? `<span class="bad">${s.missing}</span>` : '<span class="good">0</span>'}</td>
+        <td title="Episodes on disk that have no English subtitle">${s.missing > 0 ? `<span class="bad">${s.missing}</span>` : '<span class="good">0</span>'}</td>
+        <td title="Episode files Sonarr expects that are not on disk">${fileMissing > 0 ? `<span class="bad">${fileMissing}</span>` : '<span class="good">0</span>'}</td>
         <td>${latest}</td>
         <td>${sonarrCell}</td>
         <td>${wantedCell}</td>
-        <td>${s.inSonarr && (s.missing > 0 || (s.sonarr && s.sonarr.missingVsSonarr > 0))
-          ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(s.show).replace(/"/g, '&quot;')}, null, this)" title="Grab all missing episodes for ${esc(s.show)}">Grab all</button>`
-          : ''}</td>
+        <td>${s.inSonarr && fileMissing !== null && fileMissing > 0
+          ? `<button class="btn-sm grab-btn" onclick="grabMissing(${JSON.stringify(s.show).replace(/"/g, '&quot;')}, null, this)" title="Grab ${fileMissing} missing episode file(s) for ${esc(s.show)}">Grab all</button>`
+          : (s.inSonarr && s.missing > 0 ? `<span class="muted small" title="These are subtitle gaps — Grab only fetches missing episode files">subs only</span>` : '')}</td>
       </tr>${seasonRows}`;
   }).join('');
   const meta = $('#shows-meta');
