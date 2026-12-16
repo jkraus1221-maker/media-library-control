@@ -1,15 +1,17 @@
 # Media Library Control — project status
 
-_Last updated: 2026-12-15T19:10Z (session: bobby / Hermes)_
+_Last updated: 2026-12-16T01:45Z (session: bobby / Hermes)_
 
 This started life as a Plex subtitle-coverage scanner. It is now a LAN control plane for
 the media library: subtitle coverage reporting **plus** the ability to drive Sonarr, Radarr
 and SABnzbd from the same UI.
 
-- **Location:** `/home/chuck/code/media-library-control` (moved out of scratch 2026-12-14 — scratch prunes after 24h idle; the old copy there is a stale duplicate)
-- **Git:** repo initialized 2026-12-14; `data/subtitles.db` (71MB) intentionally untracked (working copy on disk)
-- **Served at:** `http://10.10.1.170:4311` (binds `0.0.0.0:4311` — exposed on the LAN)
-- **Runtime:** Node v26.9.0, no npm dependencies (`node:sqlite` + built-ins only)
+- **Location:** `/opt/media-library-control` on **CT 101 "media" (10.10.1.165, Node2)** — migrated off VM 106 (Hermes) 2026-12-16. The old copy at `/home/chuck/code/media-library-control` on VM 106 is kept as rollback only — do NOT run it (two servers on one DB corrupts history)
+- **Git:** repo initialized 2026-12-14; `data/subtitles.db` intentionally untracked (working copy on disk)
+- **Served at:** `http://10.10.1.165:4311` (binds `0.0.0.0:4311` — exposed on the LAN)
+- **Runtime:** Node v22.24.0 (NodeSource repo on CT 101 — `node:sqlite` needs >=22.5; Debian 12 stock Node 18 is too old), `npm install --omit=dev` for the MCP SDK; ffprobe from apt ffmpeg
+- **Service:** `mlc.service` (systemd, `Restart=always`, logs `/var/log/mlc.log`, env from `/opt/media-library-control/.env` holding the ARR_* keys)
+- **MCP:** Hermes `config.yaml` sets `mcp_servers.media-library-control.env.MLC_API_BASE=http://10.10.1.165:4311` and `MLC_ENV_FILE=/dev/null`; `mcp-server.js` `isUp()` fixed 2026-12-16 (commit ef50a12) to probe the API host from `MLC_API_BASE` instead of hardcoded 127.0.0.1
 - **Status:** running and verified against the live \*arr stack and real media
 
 ---
