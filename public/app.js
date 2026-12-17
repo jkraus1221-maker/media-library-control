@@ -273,7 +273,7 @@ function renderLidarrArtists() {
     const caret = `<span class="muted" style="cursor:pointer" onclick="toggleLidarrAlbums(${a.id})" title="${isExpanded ? 'Hide' : 'Show'} albums">${isExpanded ? '▾' : '▸'}</span> `;
     const subRows = lidarrExpandedSubRows(a.id);
     return `<tr>
-      <td class="title">${caret}<b>${esc(a.artistName)}</b><div class="muted small mono">${esc(a.hostPath || a.path || '')}</div></td>
+      <td class="title" style="cursor:pointer" onclick="toggleLidarrAlbums(${a.id})" title="Click to show/hide this artist's albums">${caret}<b>${esc(a.artistName)}</b><div class="muted small mono">${esc(a.hostPath || a.path || '')}</div></td>
       <td>${a.albumCount ?? '—'}</td>
       <td>${tracks}</td>
       <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
