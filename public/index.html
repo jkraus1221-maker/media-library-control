@@ -375,6 +375,7 @@
 <div class="tab-panel" id="tab-music">
   <nav class="sub-tabs">
     <button class="sub-tab-btn active" data-subtab="music-artists">Artists</button>
+    <button class="sub-tab-btn" data-subtab="music-albums">Albums</button>
     <button class="sub-tab-btn" data-subtab="music-find">Find Artists</button>
   </nav>
 
@@ -399,6 +400,29 @@
         <thead>
           <tr>
             <th>Artist</th><th>Albums</th><th>Tracks</th><th>Complete</th><th>Size</th><th>On disk</th><th>Monitored</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- Sub-tab: Albums -->
+  <div class="sub-tab-panel" id="music-albums">
+    <section class="panel">
+      <h2>Album status</h2>
+      <p class="muted small">Pick an artist to see every album Lidarr tracks for them and its completion.</p>
+      <div class="filters">
+        <select id="lidarr-album-artist" style="flex:1 1 320px">
+          <option value="">Select an artist…</option>
+        </select>
+        <button id="lidarr-album-refresh">Refresh</button>
+      </div>
+      <div id="lidarr-album-meta" class="muted small"></div>
+      <table id="lidarr-album-table">
+        <thead>
+          <tr>
+            <th>Album</th><th>Released</th><th>Type</th><th>Tracks</th><th>Complete</th><th>Size</th><th>Monitored</th>
           </tr>
         </thead>
         <tbody></tbody>

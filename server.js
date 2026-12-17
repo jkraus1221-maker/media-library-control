@@ -759,6 +759,33 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/lidarr/albums' && req.method === 'GET') {
+      // Albums for one artist, with completion stats. ?artistId=<id>
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const artistId = url.searchParams.get('artistId');
+      if (!artistId) return send(res, 400, { error: 'artistId is required' });
+      try {
+        const albums = await arr.lidarrAlbums(artistId);
+        const out = albums.map((al) => {
+          const s = al.statistics || {};
+          return {
+            id: al.id,
+            title: al.title || '',
+            releaseDate: al.releaseDate || null,
+            albumType: al.albumType || null,
+            monitored: al.monitored === true,
+            trackFileCount: s.trackFileCount ?? null,
+            totalTrackCount: s.totalTrackCount ?? null,
+            percentOfTracks: typeof s.percentOfTracks === 'number' ? Math.round(s.percentOfTracks * 10) / 10 : null,
+            sizeOnDisk: s.sizeOnDisk ?? null,
+          };
+        }).sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
+        return send(res, 200, { enabled: true, albums: out });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
     if (p === '/api/lidarr/lookup' && req.method === 'GET') {
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
       const term = url.searchParams.get('term') || '';

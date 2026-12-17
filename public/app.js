@@ -232,6 +232,7 @@ async function blockBadGrabs() {
 
 /* ---------- Music (Lidarr) ---------- */
 let lidarrState = { artists: [], summary: null, q: '', filter: 'all' };
+let lidarrAlbumsState = { albums: [], artistId: '' };
 
 async function loadLidarrArtists() {
   const meta = $('#lidarr-meta');
@@ -242,6 +243,7 @@ async function loadLidarrArtists() {
     lidarrState.artists = data.artists || [];
     lidarrState.summary = data.summary || null;
     renderLidarrArtists();
+    fillLidarrArtistDropdown();
   } catch (err) {
     if (meta) meta.textContent = `Error: ${err.message}`;
   }
@@ -281,6 +283,59 @@ function renderLidarrArtists() {
   if (sum && s) {
     sum.textContent = `${s.artists} artists · ${s.complete} complete · ${s.incomplete} incomplete · ${s.tracksMissing} track(s) missing` + (s.notOnDisk ? ` · ${s.notOnDisk} not on disk` : '');
   }
+}
+
+function fillLidarrArtistDropdown() {
+  const sel = $('#lidarr-album-artist');
+  if (!sel) return;
+  const current = lidarrAlbumsState.artistId;
+  const opts = ['<option value="">Select an artist…</option>'].concat(
+    lidarrState.artists
+      .slice()
+      .sort((a, b) => (a.artistName || '').localeCompare(b.artistName || ''))
+      .map((a) => `<option value="${a.id}"${String(a.id) === String(current) ? ' selected' : ''}>${esc(a.artistName)}</option>`)
+  );
+  sel.innerHTML = opts.join('');
+}
+
+async function loadLidarrAlbums() {
+  const meta = $('#lidarr-album-meta');
+  const artistId = lidarrAlbumsState.artistId;
+  if (!artistId) { if (meta) meta.textContent = 'Select an artist to see their albums.'; return; }
+  if (meta) meta.textContent = 'Loading albums…';
+  try {
+    const data = await api(`/api/lidarr/albums?artistId=${encodeURIComponent(artistId)}`);
+    if (data.enabled === false) { if (meta) meta.textContent = '*arr integration is disabled.'; return; }
+    lidarrAlbumsState.albums = data.albums || [];
+    renderLidarrAlbums();
+  } catch (err) {
+    if (meta) meta.textContent = `Error: ${err.message}`;
+  }
+}
+
+function renderLidarrAlbums() {
+  const tbody = $('#lidarr-album-table tbody');
+  if (!tbody) return;
+  const rows = lidarrAlbumsState.albums;
+  tbody.innerHTML = rows.map((al) => {
+    const pct = al.percentOfTracks;
+    const badge = pct === null ? '' : pct >= 80 ? 'high' : pct >= 40 ? 'mid' : 'low';
+    const tracks = al.trackFileCount !== null && al.totalTrackCount !== null ? `${al.trackFileCount} / ${al.totalTrackCount}` : '—';
+    const size = al.sizeOnDisk ? `${(al.sizeOnDisk / 1024 / 1024).toFixed(0)} MB` : '—';
+    const year = al.releaseDate ? esc(String(al.releaseDate).slice(0, 4)) : '—';
+    return `<tr>
+      <td class="title"><b>${esc(al.title)}</b></td>
+      <td>${year}</td>
+      <td>${esc(al.albumType || '—')}</td>
+      <td>${tracks}</td>
+      <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
+      <td>${size}</td>
+      <td>${al.monitored ? '<span class="tag good">monitored</span>' : '<span class="tag warn">unmonitored</span>'}</td>
+    </tr>`;
+  }).join('');
+  const meta = $('#lidarr-album-meta');
+  const artist = lidarrState.artists.find((a) => String(a.id) === String(lidarrAlbumsState.artistId));
+  if (meta) meta.textContent = artist ? `${artist.artistName} — ${rows.length} album(s)` : `${rows.length} album(s)`;
 }
 
 async function loadDashMusic() {
@@ -1636,6 +1691,8 @@ function wire() {
   $('#lidarr-refresh')?.addEventListener('click', loadLidarrArtists);
   $('#lidarr-q')?.addEventListener('input', () => { lidarrState.q = $('#lidarr-q').value; renderLidarrArtists(); });
   $('#lidarr-filter')?.addEventListener('change', () => { lidarrState.filter = $('#lidarr-filter').value; renderLidarrArtists(); });
+  $('#lidarr-album-artist')?.addEventListener('change', () => { lidarrAlbumsState.artistId = $('#lidarr-album-artist').value; loadLidarrAlbums(); });
+  $('#lidarr-album-refresh')?.addEventListener('click', loadLidarrAlbums);
   $('#music-arr-search-btn')?.addEventListener('click', lidarrSearchArtists);
   $('#music-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') lidarrSearchArtists(); });
 }

@@ -149,6 +149,14 @@ async function lidarrArtists() {
   return Array.isArray(list) ? list : [];
 }
 
+/** All albums for one Lidarr artist, with per-album stats. */
+async function lidarrAlbums(artistId) {
+  const res = await arrFetch('lidarr', '/api/v1/album?artistId=' + encodeURIComponent(artistId));
+  if (!res.ok) throw new Error(`lidarr album returned ${res.status}`);
+  const list = await res.json();
+  return Array.isArray(list) ? list : [];
+}
+
 /** Lidarr root folders (the music library roots as Lidarr sees them). */
 async function lidarrRootFolders() {
   const res = await arrFetch('lidarr', '/api/v1/rootfolder');
@@ -228,4 +236,4 @@ function pathExists(hostPath) {
   try { return fs.existsSync(hostPath); } catch { return false; }
 }
 
-module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, lidarrArtists, lidarrRootFolders, arrFetch, keyFor, arrCfg };
+module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, lidarrArtists, lidarrAlbums, lidarrRootFolders, arrFetch, keyFor, arrCfg };
