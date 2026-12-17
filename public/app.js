@@ -286,6 +286,31 @@ function renderLidarrArtists() {
   }
 }
 
+async function lidarrSync() {
+  const btn = $('#lidarr-sync');
+  const artistId = lidarrAlbumsState.artistId && lidarrAlbumsState.artistId !== 'all' ? lidarrAlbumsState.artistId : null;
+  const orig = btn ? btn.textContent : 'Sync';
+  if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
+  try {
+    const res = await api('/api/lidarr/sync', {
+      method: 'POST',
+      body: JSON.stringify(artistId ? { artistId } : {}),
+    });
+    if (res.enabled === false) { if (btn) btn.textContent = 'No *arr'; return; }
+    const msg = `Search queued for ${res.searched}/${res.targets} missing album(s)` + (res.errors && res.errors.length ? ` — ${res.errors.length} error(s)` : '');
+    if (btn) { btn.textContent = `✓ ${res.searched}`; btn.title = msg; }
+    const meta = $('#lidarr-meta');
+    if (meta) meta.textContent = msg;
+    // Refresh the view so queue/counts settle.
+    setTimeout(() => loadLidarrAlbums(), 3000);
+  } catch (err) {
+    if (btn) { btn.textContent = 'Error'; btn.title = err.message; }
+    const meta = $('#lidarr-meta');
+    if (meta) meta.textContent = `Sync error: ${err.message}`;
+  }
+  setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = orig; } }, 5000);
+}
+
 function fillLidarrArtistDropdown() {
   const sel = $('#lidarr-artist-pick');
   if (!sel) return;
@@ -1715,6 +1740,7 @@ function wire() {
   $('#lidarr-q')?.addEventListener('input', () => { lidarrState.q = $('#lidarr-q').value; renderLidarrArtists(); });
   $('#lidarr-filter')?.addEventListener('change', () => { lidarrState.filter = $('#lidarr-filter').value; renderLidarrArtists(); });
   $('#lidarr-artist-pick')?.addEventListener('change', () => { lidarrAlbumsState.artistId = $('#lidarr-artist-pick').value; loadLidarrAlbums(); });
+  $('#lidarr-sync')?.addEventListener('click', lidarrSync);
   $('#music-arr-search-btn')?.addEventListener('click', lidarrSearchArtists);
   $('#music-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') lidarrSearchArtists(); });
 }

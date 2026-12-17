@@ -847,6 +847,19 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/lidarr/sync' && req.method === 'POST') {
+      // Search Lidarr for missing albums and grab better releases.
+      // Body: { artistId? } — omit for the whole library.
+      if (!arrInfo.enabled) return send(res, 200, { enabled: false });
+      const body = await readBody(req);
+      try {
+        const result = await arr.lidarrSyncMissing(body.artistId ? String(body.artistId) : null);
+        return send(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return send(res, 502, { error: err.message });
+      }
+    }
+
     if (p === '/api/arr/lookup' && req.method === 'GET') {
       if (!arrInfo.enabled) return send(res, 200, { enabled: false });
       const app = url.searchParams.get('app') || 'radarr';

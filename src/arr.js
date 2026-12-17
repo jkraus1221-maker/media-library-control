@@ -157,6 +157,42 @@ async function lidarrAlbums(artistId) {
   return Array.isArray(list) ? list : [];
 }
 
+/**
+ * Lidarr sync: find albums with missing tracks (monitored artists only) and
+ * fire an AlbumSearch for each. Lidarr's search only grabs releases better
+ * than what already meets cutoff, so this is a safe no-op for everything
+ * already good. Optional `artistId` narrows to one artist.
+ */
+async function lidarrSyncMissing(artistId) {
+  const res = await arrFetch('lidarr', '/api/v1/album');
+  if (!res.ok) throw new Error(`lidarr album list returned ${res.status}`);
+  const list = await res.json();
+  if (!Array.isArray(list)) throw new Error('lidarr album list was not an array');
+  const targets = list.filter((al) => {
+    const st = al.statistics || {};
+    if ((st.totalTrackCount ?? 0) <= (st.trackFileCount ?? 0)) return false; // complete
+    const artistMonitored = al.artist ? al.artist.monitored !== false : true;
+    if (!artistMonitored) return false;
+    if (artistId && String(al.artistId) !== String(artistId)) return false;
+    return true;
+  });
+  let searched = 0;
+  const errors = [];
+  for (const al of targets) {
+    try {
+      const r = await arrFetch('lidarr', '/api/v1/command', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'AlbumSearch', albumIds: [al.id] }),
+      });
+      if (r.ok) searched++;
+      else errors.push(`${al.artist ? al.artist.artistName : '?'} - ${al.title}: HTTP ${r.status}`);
+    } catch (e) {
+      errors.push(`${al.artist ? al.artist.artistName : '?'} - ${al.title}: ${e.message}`);
+    }
+  }
+  return { targets: targets.length, searched, errors: errors.slice(0, 20) };
+}
+
 /** Lidarr root folders (the music library roots as Lidarr sees them). */
 async function lidarrRootFolders() {
   const res = await arrFetch('lidarr', '/api/v1/rootfolder');
@@ -236,4 +272,4 @@ function pathExists(hostPath) {
   try { return fs.existsSync(hostPath); } catch { return false; }
 }
 
-module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, lidarrArtists, lidarrAlbums, lidarrRootFolders, arrFetch, keyFor, arrCfg };
+module.exports = { init, ownerApp, systemStatus, queue, clearQueue, clearSabQueue, hostPathFor, pathExists, lookup, findArrRecord, sonarrSeries, lidarrArtists, lidarrAlbums, lidarrSyncMissing, lidarrRootFolders, arrFetch, keyFor, arrCfg };
