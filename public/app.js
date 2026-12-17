@@ -275,8 +275,12 @@ function renderLidarrArtists() {
       <td>${size}</td>
       <td>${onDisk}</td>
       <td>${a.monitored ? '<span class="tag good">monitored</span>' : '<span class="tag warn">unmonitored</span>'}</td>
+      <td><button class="btn-sm lidarr-row-sync" data-id="${a.id}" data-name="${esc(a.artistName)}" title="Search for ${esc(a.artistName)}'s missing albums">Sync</button></td>
     </tr>`;
   }).join('');
+  tbody.querySelectorAll('.lidarr-row-sync').forEach((btn) => {
+    btn.addEventListener('click', () => lidarrSync(btn.dataset.id, btn));
+  });
   const meta = $('#lidarr-meta');
   if (meta) meta.textContent = `${rows.length} artist(s)`;
   const s = lidarrState.summary;
@@ -286,9 +290,11 @@ function renderLidarrArtists() {
   }
 }
 
-async function lidarrSync() {
-  const btn = $('#lidarr-sync');
-  const artistId = lidarrAlbumsState.artistId && lidarrAlbumsState.artistId !== 'all' ? lidarrAlbumsState.artistId : null;
+async function lidarrSync(scopeArtistId, btn) {
+  btn = btn || $('#lidarr-sync');
+  const artistId = scopeArtistId !== undefined
+    ? (scopeArtistId && scopeArtistId !== 'all' ? String(scopeArtistId) : null)
+    : (lidarrAlbumsState.artistId && lidarrAlbumsState.artistId !== 'all' ? lidarrAlbumsState.artistId : null);
   const orig = btn ? btn.textContent : 'Sync';
   if (btn) { btn.disabled = true; btn.textContent = 'Syncing…'; }
   try {
