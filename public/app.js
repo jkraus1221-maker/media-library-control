@@ -838,7 +838,7 @@ function renderShowStatus() {
     const seasonRows = (expanded && hasSeasonData) ? seasonStats.map((st) => seasonRowHtml(st, s.show)).join('') : '';
     return `
       <tr>
-        <td class="title">${caret}<b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
+        <td class="title"${hasSeasonData ? ' style="cursor:pointer" onclick="toggleShowSeasons(' + JSON.stringify(s.show).replace(/"/g, '&quot;') + ')" title="Click to show/hide this show\'s seasons"' : ''}>${caret}<b>${esc(s.show)}</b>${s.year ? ` <span class="muted">(${s.year})</span>` : ''}<div class="muted small">${s.seasons.length ? `seasons: ${s.seasons.join(', ')}` : ''}</div></td>
         <td>${s.episodes}</td>
         <td><span class="coverage-badge ${badge}">${pct}%</span></td>
         <td title="Episodes on disk that have no English subtitle">${s.missing > 0 ? `<span class="bad">${s.missing}</span>` : '<span class="good">0</span>'}</td>
