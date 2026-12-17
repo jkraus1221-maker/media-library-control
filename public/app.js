@@ -250,6 +250,7 @@ async function loadLidarrArtists() {
 }
 
 function renderLidarrArtists() {
+  setLidarrView();
   const tbody = $('#lidarr-table tbody');
   if (!tbody) return;
   const q = lidarrState.q.trim().toLowerCase();
@@ -286,22 +287,33 @@ function renderLidarrArtists() {
 }
 
 function fillLidarrArtistDropdown() {
-  const sel = $('#lidarr-album-artist');
+  const sel = $('#lidarr-artist-pick');
   if (!sel) return;
-  const current = lidarrAlbumsState.artistId;
-  const opts = ['<option value="">Select an artist…</option>'].concat(
+  const current = lidarrAlbumsState.artistId || 'all';
+  const opts = ['<option value="all">All artists</option>'].concat(
     lidarrState.artists
       .slice()
       .sort((a, b) => (a.artistName || '').localeCompare(b.artistName || ''))
       .map((a) => `<option value="${a.id}"${String(a.id) === String(current) ? ' selected' : ''}>${esc(a.artistName)}</option>`)
   );
   sel.innerHTML = opts.join('');
+  if (!sel.querySelector(`option[value="${CSS.escape(current)}"]`)) { sel.value = 'all'; lidarrAlbumsState.artistId = 'all'; }
+}
+
+function setLidarrView() {
+  const pick = lidarrAlbumsState.artistId && lidarrAlbumsState.artistId !== 'all';
+  const artistView = $('#lidarr-artist-view');
+  const albumView = $('#lidarr-album-view');
+  if (artistView) artistView.style.display = pick ? 'none' : '';
+  if (albumView) albumView.style.display = pick ? '' : 'none';
+  return pick;
 }
 
 async function loadLidarrAlbums() {
-  const meta = $('#lidarr-album-meta');
+  const meta = $('#lidarr-meta');
   const artistId = lidarrAlbumsState.artistId;
-  if (!artistId) { if (meta) meta.textContent = 'Select an artist to see their albums.'; return; }
+  if (!artistId || artistId === 'all') { setLidarrView(); renderLidarrArtists(); return; }
+  setLidarrView();
   if (meta) meta.textContent = 'Loading albums…';
   try {
     const data = await api(`/api/lidarr/albums?artistId=${encodeURIComponent(artistId)}`);
@@ -316,26 +328,37 @@ async function loadLidarrAlbums() {
 function renderLidarrAlbums() {
   const tbody = $('#lidarr-album-table tbody');
   if (!tbody) return;
-  const rows = lidarrAlbumsState.albums;
+  const artist = lidarrState.artists.find((a) => String(a.id) === String(lidarrAlbumsState.artistId));
+  let rows = lidarrAlbumsState.albums.slice();
+  // Default: show what's missing first (incomplete albums on top).
+  rows.sort((a, b) => {
+    const am = (a.totalTrackCount || 0) - (a.trackFileCount || 0);
+    const bm = (b.totalTrackCount || 0) - (b.trackFileCount || 0);
+    if (bm !== am) return bm - am;
+    return (b.releaseDate || '').localeCompare(a.releaseDate || '');
+  });
   tbody.innerHTML = rows.map((al) => {
     const pct = al.percentOfTracks;
     const badge = pct === null ? '' : pct >= 80 ? 'high' : pct >= 40 ? 'mid' : 'low';
+    const missing = al.totalTrackCount !== null && al.trackFileCount !== null ? Math.max(0, al.totalTrackCount - al.trackFileCount) : null;
     const tracks = al.trackFileCount !== null && al.totalTrackCount !== null ? `${al.trackFileCount} / ${al.totalTrackCount}` : '—';
     const size = al.sizeOnDisk ? `${(al.sizeOnDisk / 1024 / 1024).toFixed(0)} MB` : '—';
     const year = al.releaseDate ? esc(String(al.releaseDate).slice(0, 4)) : '—';
     return `<tr>
       <td class="title"><b>${esc(al.title)}</b></td>
       <td>${year}</td>
-      <td>${esc(al.albumType || '—')}</td>
       <td>${tracks}</td>
+      <td>${missing === null ? '—' : missing > 0 ? `<span class="bad">${missing}</span>` : '<span class="good">0</span>'}</td>
       <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
       <td>${size}</td>
       <td>${al.monitored ? '<span class="tag good">monitored</span>' : '<span class="tag warn">unmonitored</span>'}</td>
     </tr>`;
   }).join('');
-  const meta = $('#lidarr-album-meta');
-  const artist = lidarrState.artists.find((a) => String(a.id) === String(lidarrAlbumsState.artistId));
-  if (meta) meta.textContent = artist ? `${artist.artistName} — ${rows.length} album(s)` : `${rows.length} album(s)`;
+  const meta = $('#lidarr-meta');
+  const missingCount = rows.filter((al) => al.totalTrackCount !== null && al.trackFileCount !== null && al.totalTrackCount > al.trackFileCount).length;
+  if (meta) meta.textContent = artist
+    ? `${artist.artistName} — ${rows.length} album(s), ${missingCount} with missing tracks`
+    : `${rows.length} album(s)`;
 }
 
 async function loadDashMusic() {
@@ -1691,8 +1714,7 @@ function wire() {
   $('#lidarr-refresh')?.addEventListener('click', loadLidarrArtists);
   $('#lidarr-q')?.addEventListener('input', () => { lidarrState.q = $('#lidarr-q').value; renderLidarrArtists(); });
   $('#lidarr-filter')?.addEventListener('change', () => { lidarrState.filter = $('#lidarr-filter').value; renderLidarrArtists(); });
-  $('#lidarr-album-artist')?.addEventListener('change', () => { lidarrAlbumsState.artistId = $('#lidarr-album-artist').value; loadLidarrAlbums(); });
-  $('#lidarr-album-refresh')?.addEventListener('click', loadLidarrAlbums);
+  $('#lidarr-artist-pick')?.addEventListener('change', () => { lidarrAlbumsState.artistId = $('#lidarr-artist-pick').value; loadLidarrAlbums(); });
   $('#music-arr-search-btn')?.addEventListener('click', lidarrSearchArtists);
   $('#music-arr-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') lidarrSearchArtists(); });
 }
