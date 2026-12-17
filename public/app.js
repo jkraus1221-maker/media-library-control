@@ -233,6 +233,8 @@ async function blockBadGrabs() {
 /* ---------- Music (Lidarr) ---------- */
 let lidarrState = { artists: [], summary: null, q: '', filter: 'all' };
 let lidarrAlbumsState = { albums: [], artistId: '' };
+let lidarrExpanded = new Set();
+let lidarrAlbumCache = new Map(); // artistId -> albums[] (null = loading)
 
 async function loadLidarrArtists() {
   const meta = $('#lidarr-meta');
@@ -267,8 +269,11 @@ function renderLidarrArtists() {
     const tracks = a.trackFileCount !== null && a.totalTrackCount !== null ? `${a.trackFileCount} / ${a.totalTrackCount}` : '—';
     const size = a.sizeOnDisk ? `${(a.sizeOnDisk / 1024 / 1024 / 1024).toFixed(1)} GB` : '—';
     const onDisk = a.onDisk === null ? '<span class="muted">—</span>' : a.onDisk ? '<span class="good">yes</span>' : '<span class="bad">no</span>';
+    const isExpanded = lidarrExpanded.has(String(a.id));
+    const caret = `<span class="muted" style="cursor:pointer" onclick="toggleLidarrAlbums(${a.id})" title="${isExpanded ? 'Hide' : 'Show'} albums">${isExpanded ? '▾' : '▸'}</span> `;
+    const subRows = lidarrExpandedSubRows(a.id);
     return `<tr>
-      <td class="title"><b>${esc(a.artistName)}</b><div class="muted small mono">${esc(a.hostPath || a.path || '')}</div></td>
+      <td class="title">${caret}<b>${esc(a.artistName)}</b><div class="muted small mono">${esc(a.hostPath || a.path || '')}</div></td>
       <td>${a.albumCount ?? '—'}</td>
       <td>${tracks}</td>
       <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
@@ -276,7 +281,7 @@ function renderLidarrArtists() {
       <td>${onDisk}</td>
       <td>${a.monitored ? '<span class="tag good">monitored</span>' : '<span class="tag warn">unmonitored</span>'}</td>
       <td><button class="btn-sm lidarr-row-sync" data-id="${a.id}" data-name="${esc(a.artistName)}" title="Search for ${esc(a.artistName)}'s missing albums">Sync</button></td>
-    </tr>`;
+    </tr>${subRows}`;
   }).join('');
   tbody.querySelectorAll('.lidarr-row-sync').forEach((btn) => {
     btn.addEventListener('click', () => lidarrSync(btn.dataset.id, btn));
@@ -288,6 +293,59 @@ function renderLidarrArtists() {
   if (sum && s) {
     sum.textContent = `${s.artists} artists · ${s.complete} complete · ${s.incomplete} incomplete · ${s.tracksMissing} track(s) missing` + (s.notOnDisk ? ` · ${s.notOnDisk} not on disk` : '');
   }
+}
+
+function lidarrExpandedSubRows(id) {
+  if (!lidarrExpanded.has(String(id))) return '';
+  const albums = lidarrAlbumCache.get(String(id));
+  if (albums === undefined || albums === null) {
+    ensureLidarrAlbums(id);
+    return '<tr class="season-row"><td class="title" colspan="8">Loading albums…</td></tr>';
+  }
+  if (!albums.length) return '<tr class="season-row"><td class="title" colspan="8"><span class="muted">No albums tracked</span></td></tr>';
+  // Missing tracks first, then newest.
+  const sorted = albums.slice().sort((a, b) => {
+    const am = (a.totalTrackCount || 0) - (a.trackFileCount || 0);
+    const bm = (b.totalTrackCount || 0) - (b.trackFileCount || 0);
+    if (bm !== am) return bm - am;
+    return (b.releaseDate || '').localeCompare(a.releaseDate || '');
+  });
+  return sorted.map(lidarrAlbumRowHtml).join('');
+}
+
+function lidarrAlbumRowHtml(al) {
+  const pct = al.percentOfTracks;
+  const badge = pct === null ? '' : pct >= 80 ? 'high' : pct >= 40 ? 'mid' : 'low';
+  const missing = al.totalTrackCount !== null && al.trackFileCount !== null ? Math.max(0, al.totalTrackCount - al.trackFileCount) : null;
+  const tracks = al.trackFileCount !== null && al.totalTrackCount !== null ? `${al.trackFileCount} / ${al.totalTrackCount}` : '—';
+  const size = al.sizeOnDisk ? `${(al.sizeOnDisk / 1024 / 1024).toFixed(0)} MB` : '—';
+  const year = al.releaseDate ? esc(String(al.releaseDate).slice(0, 4)) : '—';
+  const note = missing === null ? '<span class="muted">—</span>' : missing > 0 ? `<span class="bad">${missing} track(s) missing</span>` : '<span class="good">complete</span>';
+  return `<tr class="season-row">
+      <td class="title">${esc(al.title)}</td>
+      <td>${year}</td>
+      <td>${tracks}</td>
+      <td>${pct === null ? '—' : `<span class="coverage-badge ${badge}">${pct}%</span>`}</td>
+      <td>${size}</td>
+      <td colspan="2" class="muted small" title="Tracks missing vs total">${note}</td>
+      <td></td>
+    </tr>`;
+}
+
+function toggleLidarrAlbums(id) {
+  id = String(id);
+  if (lidarrExpanded.has(id)) lidarrExpanded.delete(id);
+  else lidarrExpanded.add(id);
+  renderLidarrArtists();
+}
+
+function ensureLidarrAlbums(id) {
+  id = String(id);
+  if (lidarrAlbumCache.has(id)) return;
+  lidarrAlbumCache.set(id, null);
+  api(`/api/lidarr/albums?artistId=${encodeURIComponent(id)}`)
+    .then((data) => { lidarrAlbumCache.set(id, data.albums || []); renderLidarrArtists(); })
+    .catch(() => { lidarrAlbumCache.set(id, []); renderLidarrArtists(); });
 }
 
 async function lidarrSync(scopeArtistId, btn) {
@@ -305,6 +363,7 @@ async function lidarrSync(scopeArtistId, btn) {
     if (res.enabled === false) { if (btn) btn.textContent = 'No *arr'; return; }
     const msg = `Search queued for ${res.searched}/${res.targets} missing album(s)` + (res.errors && res.errors.length ? ` — ${res.errors.length} error(s)` : '');
     if (btn) { btn.textContent = `✓ ${res.searched}`; btn.title = msg; }
+    if (artistId) { lidarrAlbumCache.delete(String(artistId)); if (lidarrExpanded.has(String(artistId))) ensureLidarrAlbums(artistId); }
     const meta = $('#lidarr-meta');
     if (meta) meta.textContent = msg;
     // Refresh the view so queue/counts settle.
