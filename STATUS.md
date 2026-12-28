@@ -696,3 +696,19 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
 - Next step (James, Authentik side): register the app as a `forward_single` proxy provider
   (internal `http://10.10.1.165:4311`, external e.g. `https://media.kraushouse.uk`, policy
   like the other apps). Once observe mode logs the proxy's source IP, flip
+  `enforceAllowFrom: true` to close the direct-access bypass.
+
+## 2026-12-28 — query indexes measured and added (issue 5)
+- Correction to the 12-14 audit: the five declared indexes DO exist in the live DB (that
+  finding was about the orphaned old file). The real problem was coverage: hot queryItems
+  paths sorted through temp B-trees because no index matched the sort keys.
+- Measured on a live 1.7 GB snapshot (VACUUM INTO copy; EXPLAIN + timing, best of 3):
+  sort-title 24.8ms -> 0.9ms; language-filter 52.7ms -> 2.2ms; library-sort 2.7ms -> 0.8ms;
+  text search 1.5ms; status filter 0.9ms. One-time build cost ~3s total.
+- Added to SCHEMA (CREATE INDEX IF NOT EXISTS, applied automatically at next openDb):
+  idx_items_scan_title, idx_items_scan_lib_title, idx_dl_scan, idx_dl_ran.
+- Skipped: idx_lang_scan_code (3.6s build, ~100 MB, planner didn't use it once the items
+  composite indexes fixed the join direction).
+- Not indexable as-is: the default "priority" sort (~25ms) orders by a CASE expression;
+  it would need a stored status_rank column — not worth it at current sizes.
+- DB growth is bounded by pruneScans(keep=30): ~1.0M items / ~4.4M item_lang rows steady
