@@ -644,3 +644,15 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
 - Decide on embedded probing for TV (item 6.2) — still the single biggest accuracy gain.
 - Wire real downloader control beyond queue clear: pause/resume SABnzbd, manual search on
   an already-added title.
+
+## 2026-12-28 — Full code review; downloads-history wiring landed (issue 2)
+- Whole-codebase review produced ~19 issues (details in Bobby's report). Headline unfixed:
+  `saveConfig()` drops the `arr` block from config.json on schedule/library saves.
+- Fix (this commit): `fetchSubtitles()` records every Bazarr fetch attempt (ok + failed)
+  into `downloads` via `recordDownloads()` against `state.lastScanId`; write failures now
+  surface as EBAZ004 instead of vanishing. `pruneScans()` prunes `downloads` with their scans.
+- Root cause: commit 1f6643f (downloader handoff removal) deleted the only call site; the
+  Bazarr-era fetch path was never re-wired, so the table stayed empty (0 rows despite
+  5,928 triggers per scheduled run).
+- Sandbox-verified: fake Bazarr + scratch DB — 2/2 matched, correct PATCH bodies, 2 rows
+  landed against the exact production `downloads` schema.

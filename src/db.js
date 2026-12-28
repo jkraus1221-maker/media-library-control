@@ -255,6 +255,7 @@ function pruneScans(db, keep = 30) {
   }
   db.exec('DELETE FROM item_lang WHERE scan_id NOT IN (SELECT id FROM scans)');
   db.exec('DELETE FROM items WHERE scan_id NOT IN (SELECT id FROM scans)');
+  db.exec('DELETE FROM downloads WHERE scan_id NOT IN (SELECT id FROM scans)');
   return doomed.length;
 }
 

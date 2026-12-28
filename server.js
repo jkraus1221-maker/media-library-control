@@ -293,6 +293,7 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   let triggered = 0, matched = 0, skipped = 0;
   const errors = [];
   const notInBazarr = [];
+  const downloadLog = [];   // one row per Bazarr fetch attempt -> downloads table
   const CONCURRENCY = 10;
   
   for (let i = 0; i < items.length; i += CONCURRENCY) {
@@ -324,9 +325,27 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
           errors.push(`${item.title || item.displayTitle}: Bazarr returned ${res.status}`);
           logError('EBAZ003', `Bazarr returned ${res.status}`, { item: item.title || item.displayTitle });
         }
+        downloadLog.push({
+          id: item.id,
+          ranAt: new Date().toISOString(),
+          ok: res.ok ? 1 : 0,
+          command: match.kind === 'episode'
+            ? `bazarr:fetch episode ${match.episodeId} (series ${match.seriesId})`
+            : `bazarr:fetch movie ${match.movieId}`,
+          message: res.ok ? 'fetch triggered' : `Bazarr returned ${res.status}`,
+        });
       } catch (err) {
         errors.push(`${item.title || item.displayTitle}: ${err.message}`);
         logError('EBAZ002', err.message, { item: item.title || item.displayTitle });
+        downloadLog.push({
+          id: item.id,
+          ranAt: new Date().toISOString(),
+          ok: 0,
+          command: match.kind === 'episode'
+            ? `bazarr:fetch episode ${match.episodeId} (series ${match.seriesId})`
+            : `bazarr:fetch movie ${match.movieId}`,
+          message: err.message,
+        });
       }
     }));
     
@@ -339,6 +358,14 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   }
   
   noteProgress({ phase: 'bazarr', message: `Done: ${triggered} triggered, ${skipped} not in Bazarr, ${errors.length} errors` });
+  if (downloadLog.length && db) {
+    try {
+      const logged = dbStore.recordDownloads(db, state.lastScanId, downloadLog);
+      noteProgress({ phase: 'bazarr', message: `Logged ${logged} download attempt(s) to history.` });
+    } catch (err) {
+      logError('EBAZ004', `Could not log downloads: ${err.message}`);
+    }
+  }
   // Leave tracking active so the wanted-list poller can watch Bazarr drain the queue.
   bazarrProgress.total = items.length;
   bazarrProgress.triggered = triggered;
