@@ -713,3 +713,25 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
   it would need a stored status_rank column — not worth it at current sizes.
 - DB growth is bounded by pruneScans(keep=30): ~1.0M items / ~4.4M item_lang rows steady
   state, 1.7 GB + new indexes. Delta-based snapshots remain a possible future change.
+
+## 2026-12-28 — Authentik/edge reality corrected + edge shared secret (issue 4, step 2)
+- CORRECTION to the client-allowlist section above: media-library-control IS SSO-gated. The NPM
+  edge (CT 113, 10.10.1.181) proxy host 67 `media.kraushouse.uk` -> `http://10.10.1.165:4311`
+  carries the full Authentik forward-auth gate (`auth_request` to the embedded outpost at
+  10.10.1.96:9000, "always gated, no LAN bypass" variant). Authentik's proxy-provider table has
+  no row for this app because the gate lives in NPM's advanced_config, not in an Authentik proxy
+  provider. The earlier "accessed directly, bypassing Authentik" claim described the raw-IP path
+  only; the named path was protected all along.
+- Second gate layer — edge shared secret (same pattern as budget's X-Budget-SSO): config keys
+  `server.edgeSharedSecret`, `server.edgeSecretHeader` (default `X-Media-SSO`),
+  `server.edgeSecretObserve` (rollout mode: log misses instead of 403) and `server.directAdminFrom`
+  (default `127.0.0.1` + `10.10.1.170`; exempt). Any request from a non-direct IP must carry the
+  header the edge injects, so spoofing the edge IP without the secret is 403 (ESEC002).
+- Edge change: `proxy_set_header X-Media-SSO <secret>;` injected into proxy host 67's location /
+  (NPM advanced_config); npm container restarted to regenerate nginx conf. Host 67's DB row text
+  saved in this repo's scratch tooling only, not in git.
+- Production config now: allowFrom [127.0.0.1, 10.10.1.170, 10.10.1.181], enforceAllowFrom true,
+  edgeSharedSecret set, edgeSecretObserve true until a live SSO visit confirms the header lands,
+  then it flips false and direct-IP access is closed from every other LAN device.
+- Sandbox: 9 variants verified — unknown IP 403; exact IP and CIDR allowed; observe logs ESEC001;
+  missing secret 403 logs ESEC002; correct secret 200; observe-secret 200+log; direct-admin exempt.

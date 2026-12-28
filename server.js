@@ -5,6 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { loadConfig, scanAll, displayName, addLibrary, saveConfig } = require('./src/scan');
 const dbStore = require('./src/db');
 const arr = require('./src/arr');
@@ -498,22 +499,58 @@ function ipInCidr(ip, cidr) {
   return (ia & mask) === (ib & mask);
 }
 const observedClients = new Set();
+// Direct-admin clients (this box + the MCP/agent host) never need the edge secret.
+// Extend via config server.directAdminFrom if another admin host is added.
+const ADMIN_DIRECT_IPS = ['127.0.0.1', '10.10.1.170'];
 function clientGate(req, res) {
   const serverCfg = (cfg && cfg.server) || {};
   const list = Array.isArray(serverCfg.allowFrom)
     ? serverCfg.allowFrom.filter((x) => typeof x === 'string' && x)
     : [];
-  if (!list.length) return true;
+  const direct = (Array.isArray(serverCfg.directAdminFrom) && serverCfg.directAdminFrom.some((x) => typeof x === 'string' && x))
+    ? serverCfg.directAdminFrom.filter((x) => typeof x === 'string' && x)
+    : ADMIN_DIRECT_IPS;
   const ip = normalizeClientIp(req.socket.remoteAddress);
-  if (list.some((entry) => ipInCidr(ip, entry))) return true;
-  const enforce = serverCfg.enforceAllowFrom === true;
-  if (!observedClients.has(ip)) {
-    observedClients.add(ip);
-    logError('ESEC001', `Client ${ip} ${enforce ? 'BLOCKED' : 'observed (observe mode)'} — not in server.allowFrom`, { path: req.url });
+
+  // Layer 1: IP allowlist. Observe mode (enforceAllowFrom false) serves unknown
+  // clients and logs each once so the real allowlist can be discovered.
+  if (list.length && !list.some((entry) => ipInCidr(ip, entry))) {
+    const enforce = serverCfg.enforceAllowFrom === true;
+    if (!observedClients.has(ip)) {
+      observedClients.add(ip);
+      logError('ESEC001', `Client ${ip} ${enforce ? 'BLOCKED' : 'observed (observe mode)'} — not in server.allowFrom`, { path: req.url });
+    }
+    if (enforce) {
+      send(res, 403, { error: 'Forbidden: client IP not in server.allowFrom' });
+      return false;
+    }
   }
-  if (enforce) {
-    send(res, 403, { error: 'Forbidden: client IP not in server.allowFrom' });
-    return false;
+
+  // Layer 2: edge shared secret (same pattern as the budget app's X-Budget-SSO).
+  // Requests from any IP that is not a direct-admin IP must carry the header that
+  // only the NPM edge injects — proof the request passed the Authentik SSO gate.
+  // server.edgeSecretObserve: true logs misses instead of blocking (rollout mode).
+  const secret = typeof serverCfg.edgeSharedSecret === 'string' ? serverCfg.edgeSharedSecret : '';
+  if (secret && !direct.some((entry) => ipInCidr(ip, entry))) {
+    const headerName = String(serverCfg.edgeSecretHeader || 'x-media-sso').toLowerCase();
+    const got = req.headers[headerName];
+    const value = typeof got === 'string' ? got : (Array.isArray(got) ? got[0] : '');
+    let ok = false;
+    if (value.length === secret.length) {
+      try { ok = crypto.timingSafeEqual(Buffer.from(value), Buffer.from(secret)); } catch { ok = false; }
+    }
+    if (!ok) {
+      const observe = serverCfg.edgeSecretObserve === true;
+      const key = 'secret:' + ip;
+      if (!observedClients.has(key)) {
+        observedClients.add(key);
+        logError('ESEC002', `Client ${ip} ${observe ? 'missing edge secret header (observe mode)' : 'BLOCKED: missing edge secret header'}`, { path: req.url });
+      }
+      if (!observe) {
+        send(res, 403, { error: 'Forbidden: request did not come through the SSO edge' });
+        return false;
+      }
+    }
   }
   return true;
 }
