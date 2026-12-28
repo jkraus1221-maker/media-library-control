@@ -712,3 +712,4 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
 - Not indexable as-is: the default "priority" sort (~25ms) orders by a CASE expression;
   it would need a stored status_rank column — not worth it at current sizes.
 - DB growth is bounded by pruneScans(keep=30): ~1.0M items / ~4.4M item_lang rows steady
+  state, 1.7 GB + new indexes. Delta-based snapshots remain a possible future change.
