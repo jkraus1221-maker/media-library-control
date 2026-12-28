@@ -53,6 +53,25 @@ let state = {
   liveCoverage: null,  // Live coverage during scan
 };
 
+/* ---------- single-flight job lock (issue 6) ----------
+ * A "job" is one whole pipeline: scan -> Bazarr fetch -> rescan. Only one job may
+ * run at a time. The old state.scanning guard covered scans only — while a fetch
+ * was in flight (the long part: thousands of Bazarr triggers) a manual scan,
+ * "run now", a scheduler tick, or a library change could start a second pipeline,
+ * which double-triggered Bazarr and attributed recordDownloads() to whichever
+ * lastScanId won the race. Locks are acquired synchronously in every entry point
+ * before any await, which is race-free in single-threaded JS. */
+let activeJob = null; // { kind: string, startedAt: string }
+function tryBeginJob(kind) {
+  if (activeJob) return false;
+  activeJob = { kind, startedAt: new Date().toISOString() };
+  return true;
+}
+function endJob() { activeJob = null; }
+function jobBusyBody() {
+  return { error: 'Another scan/fetch job is already running', job: activeJob };
+}
+
 // Bazarr fetch progress tracking (Bazarr has no queue API — the wanted lists
 // are the signal: items leave "wanted" once their subtitles are downloaded).
 let bazarrProgress = {
@@ -107,9 +126,9 @@ function scheduleInfo() {
   };
 }
 
-async function runScheduledSync() {
-  if (state.scanning) {
-    console.log('  … scheduled sync skipped: a scan is already running');
+async function runScheduledSync({ held = false } = {}) {
+  if (!held && !tryBeginJob('scheduled-sync')) {
+    console.log(`  … scheduled sync skipped: ${activeJob.kind} job running since ${activeJob.startedAt}`);
     return;
   }
   const startedAt = new Date().toISOString();
@@ -139,6 +158,8 @@ async function runScheduledSync() {
     lastScheduledSyncResult = { at: startedAt, error: err.message };
     logError('ESCH001', err.message);
     noteProgress({ phase: 'schedule', message: `Scheduled sync failed: ${err.message}` });
+  } finally {
+    endJob();
   }
 }
 
@@ -565,13 +586,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/' ) return serveStatic(res, 'index.html');
     if (p === '/app.js' || p === '/style.css') return serveStatic(res, p.slice(1));
 
-    if (p === '/api/health') return send(res, 200, { ok: true, scanning: state.scanning });
+    if (p === '/api/health') return send(res, 200, { ok: true, scanning: state.scanning, busy: !!activeJob, job: activeJob });
 
     if (p === '/api/config') return send(res, 200, publicConfig());
 
     if (p === '/api/state') {
       return send(res, 200, {
         scanning: state.scanning,
+        job: activeJob,
         lastScanAt: state.lastScanAt,
         lastScanMs: state.lastScanMs,
         errors: state.errors,
@@ -592,6 +614,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/libraries' && req.method === 'POST') {
       const body = await readBody(req);
+      if (activeJob) return send(res, 409, jobBusyBody());
       try {
         const lib = addLibrary(cfg, {
           path: body.path, name: body.name, type: body.type,
@@ -599,7 +622,12 @@ const server = http.createServer(async (req, res) => {
           probeEmbedded: body.probeEmbedded,
         });
         if (body.save) saveConfig(cfg);
-        await rescan();
+        tryBeginJob('library-add');
+        try {
+          await rescan();
+        } finally {
+          endJob();
+        }
         return send(res, 200, {
           added: { name: lib.name, type: lib.type, path: lib.path, requiredLanguages: lib.requiredLanguages },
           saved: !!body.save,
@@ -614,10 +642,16 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/libraries/remove' && req.method === 'POST') {
       const body = await readBody(req);
+      if (activeJob) return send(res, 409, jobBusyBody());
       const before = cfg.libraries.length;
       cfg.libraries = cfg.libraries.filter((l) => l.path !== body.path && l.name !== body.name);
       if (body.save) saveConfig(cfg);
-      await rescan();
+      tryBeginJob('library-remove');
+      try {
+        await rescan();
+      } finally {
+        endJob();
+      }
       return send(res, 200, {
         removed: before - cfg.libraries.length,
         saved: !!body.save,
@@ -628,22 +662,27 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/scan' && req.method === 'POST') {
       const body = await readBody(req);
-      await rescan(body.libraryType);
-      // If fetchSubtitles is true, trigger Bazarr to fetch missing subs
-      let fetchResult = null;
-      if (body.fetchSubtitles) {
-        fetchResult = await fetchSubtitles(body.libraryType, body.onlyUntagged === true, body.forceFetch === true);
-        // Re-scan after fetching to update coverage
-        if (fetchResult.triggered > 0) {
-          noteProgress({ phase: 'rescan', message: 'Re-scanning after subtitle fetch…' });
-          await rescan(body.libraryType);
+      if (!tryBeginJob('api-scan')) return send(res, 409, jobBusyBody());
+      try {
+        await rescan(body.libraryType);
+        // If fetchSubtitles is true, trigger Bazarr to fetch missing subs
+        let fetchResult = null;
+        if (body.fetchSubtitles) {
+          fetchResult = await fetchSubtitles(body.libraryType, body.onlyUntagged === true, body.forceFetch === true);
+          // Re-scan after fetching to update coverage
+          if (fetchResult.triggered > 0) {
+            noteProgress({ phase: 'rescan', message: 'Re-scanning after subtitle fetch…' });
+            await rescan(body.libraryType);
+          }
         }
+        return send(res, 200, { 
+          summary: state.result ? state.result.summary : null, 
+          warnings: state.result ? state.result.warnings : [],
+          fetch: fetchResult,
+        });
+      } finally {
+        endJob();
       }
-      return send(res, 200, { 
-        summary: state.result ? state.result.summary : null, 
-        warnings: state.result ? state.result.warnings : [],
-        fetch: fetchResult,
-      });
     }
 
     if (p === '/api/schedule' && req.method === 'GET') {
@@ -673,13 +712,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/schedule/run' && req.method === 'POST') {
-      if (state.scanning) return send(res, 409, { error: 'A scan is already running' });
-      runScheduledSync();
+      if (!tryBeginJob('scheduled-sync')) return send(res, 409, jobBusyBody());
+      runScheduledSync({ held: true });
       return send(res, 202, { started: true });
     }
 
     if (p === '/api/items') {
-      if (!state.result) await rescan();
+      if (!state.result) {
+        if (activeJob) return send(res, 503, { error: 'First scan is still running', job: activeJob });
+        tryBeginJob('items-init');
+        try {
+          await rescan();
+        } finally {
+          endJob();
+        }
+      }
+      if (!state.result) return send(res, 503, { error: 'No scan result available yet' });
       return send(res, 200, filteredItems(Object.fromEntries(url.searchParams)));
     }
 

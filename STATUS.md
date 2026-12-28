@@ -735,3 +735,19 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
   then it flips false and direct-IP access is closed from every other LAN device.
 - Sandbox: 9 variants verified — unknown IP 403; exact IP and CIDR allowed; observe logs ESEC001;
   missing secret 403 logs ESEC002; correct secret 200; observe-secret 200+log; direct-admin exempt.
+
+## 2026-12-28 — single-flight job lock closes the scan/fetch race (issue 6)
+- The old guard (`state.scanning`) covered scans only. During the Bazarr FETCH phase —
+  the long one, thousands of triggers — `scanning` was false, so a manual scan, "Run now",
+  a scheduler tick, or a library add/remove could start a second pipeline: double Bazarr
+  triggers (cooldown was the only accidental brake) and `recordDownloads()` attributing
+  fetches to whichever `lastScanId` won the race.
+- Fix: one `activeJob` lock spanning the whole scan->fetch->rescan pipeline, acquired
+  synchronously in every entry point (scheduled tick, POST /api/scan, POST /api/schedule/run,
+  POST /api/libraries[/remove], lazy /api/items init). Busy callers get 409 (`jobBusyBody`) or
+  scheduler skip-log; /api/items before first result gets 503. `/api/health` and `/api/state`
+  now expose `busy` + `job:{kind,startedAt}`.
+- Sandbox (`conc-test.sh` with slow fake Bazarr): mid-fetch health showed `scanning:false,
+  busy:true` — the exact old hole; all three concurrent POSTs answered 409, job completed
+  200, downloads landed on exactly one existing scan, idle run accepted 202 after.
+  Regression harness and the 9-variant gate suite unchanged.
