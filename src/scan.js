@@ -82,7 +82,9 @@ function loadConfig(configPath) {
   cfg.mediaExtensions = cfg.mediaExtensions.map((e) => e.toLowerCase());
   cfg.subtitleExtensions = cfg.subtitleExtensions.map((e) => e.toLowerCase());
   cfg.ignoreDirs = cfg.ignoreDirs.map((d) => d.toLowerCase());
-  cfg.probeCache = path.resolve(root, cfg.probeCache);
+  cfg.probeCache = (typeof cfg.probeCache === 'string' && cfg.probeCache)
+    ? path.resolve(root, cfg.probeCache)
+    : null;
   cfg.database = cfg.database ? path.resolve(root, cfg.database) : null;
   cfg.reportsDir = path.resolve(root, cfg.reportsDir);
   cfg.server = { ...DEFAULTS.server, ...(raw.server || {}) };
@@ -149,14 +151,24 @@ function addLibrary(cfg, spec) {
   return lib;
 }
 
-/** Write the current config (including libraries) back to disk. */
+/** Write the current config (including libraries) back to disk.
+ *  Unknown keys present in the on-disk file (arr, bazarr URLs, mediaExtensions, …) are
+ *  preserved: we merge the managed keys over the current file instead of rebuilding
+ *  from a whitelist, which used to silently delete the whole arr block. */
 function saveConfig(cfg) {
   // Keep paths inside the project relative (portable), leave outside paths absolute.
   const smartRel = (abs) => {
     const rel = path.relative(cfg.root, abs);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : abs;
   };
-  const raw = {
+  let base = {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfg.configPath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) base = parsed;
+  } catch {
+    /* missing or corrupt config on disk: fall back to managed keys only */
+  }
+  const managed = {
     requiredLanguages: resolveLangList(cfg.requiredLanguages),
     optionalLanguages: resolveLangList(cfg.optionalLanguages),
     libraries: cfg.libraries.map((l) => ({
@@ -173,13 +185,14 @@ function saveConfig(cfg) {
     probeEmbedded: cfg.probeEmbedded,
     ffprobeBin: cfg.ffprobeBin,
     probeConcurrency: cfg.probeConcurrency,
-    probeCache: smartRel(cfg.probeCache),
+    probeCache: cfg.probeCache === null ? null : smartRel(cfg.probeCache),
     database: cfg.database ? smartRel(cfg.database) : null,
     keepScans: cfg.keepScans,
     reportsDir: smartRel(cfg.reportsDir),
     server: cfg.server,
     schedule: cfg.schedule,
   };
+  const raw = { ...base, ...managed };
   fs.writeFileSync(cfg.configPath, JSON.stringify(raw, null, 2) + '\n');
   return cfg.configPath;
 }

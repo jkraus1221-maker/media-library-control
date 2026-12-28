@@ -656,3 +656,16 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
   5,928 triggers per scheduled run).
 - Sandbox-verified: fake Bazarr + scratch DB — 2/2 matched, correct PATCH bodies, 2 rows
   landed against the exact production `downloads` schema.
+- Deploy status: see consolidated note below (production not yet restarted).
+
+## 2026-12-28 — saveConfig no longer drops unknown config keys (issue 1)
+- `saveConfig()` rebuilt config.json from a fixed key whitelist, silently deleting the whole
+  `arr` block (Sonarr/Radarr/Lidarr URLs, Bazarr URL, rootMappings, downloadRemap, musicRemap)
+  on any schedule/library save — Music tab and *arr/Bazarr integration would break on restart.
+- Fix: `saveConfig()` now reads the current file and merges the managed keys over it, so
+  unknown keys survive. `loadConfig()` also tolerates `probeCache: false` (disables the cache
+  instead of crashing the server at startup).
+- Verified against a copy of the production config.json: 9/9 checks pass — arr/Lidarr/remaps/
+  Music library survive a schedule change + addLibrary; `probeCache:false` loads cleanly.
+- Deploy status: production restart pending — copy `server.js`, `src/scan.js`, `src/db.js`
+  to CT 101 and `systemctl restart mlc` (covers issue 1 + issue 2 in one restart).
