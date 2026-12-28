@@ -667,5 +667,15 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
   instead of crashing the server at startup).
 - Verified against a copy of the production config.json: 9/9 checks pass — arr/Lidarr/remaps/
   Music library survive a schedule change + addLibrary; `probeCache:false` loads cleanly.
-- Deploy status: production restart pending — copy `server.js`, `src/scan.js`, `src/db.js`
-  to CT 101 and `systemctl restart mlc` (covers issue 1 + issue 2 in one restart).
+- Deployed 2026-12-28 16:34 UTC to CT 101 (rollback copies: *.bak-20261228): first run recorded
+  5,927 rows in `downloads` — first data the table has ever had.
+
+## 2026-12-28 — fetch cooldown stops the scheduler churn (issue 3)
+- Every scheduled run re-triggered the same 5,928 items every 6 hours: Bazarr's wanted lists
+  barely drain between runs, so coverage stayed flat while Bazarr was hammered 4x/day.
+- `fetchSubtitles()` now skips items already triggered within `arr.fetchCooldownHours` (new
+  config key, default 24h), using `recentlyTriggeredItemIds()` built on the downloads history
+  from the issue-2 fix. Cooldown skips are reported in a separate `cooldown` count and are
+  NOT logged as attempts. `POST /api/scan` accepts `forceFetch:true` to bypass; the
+  scheduler never bypasses. With triggered=0 the post-fetch re-scan is skipped too, so a
+  scheduled cycle is now one scan instead of two.

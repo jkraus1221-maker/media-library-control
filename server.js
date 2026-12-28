@@ -239,7 +239,7 @@ async function pollBazarrProgress() {
  * Builds an index of Bazarr's wanted lists, matches our items, and triggers downloads.
  * Returns { triggered, matched, skipped, errors, notInBazarr }.
  */
-async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
+async function fetchSubtitles(libraryType = null, onlyUntagged = false, forceFetch = false) {
   if (!bazarrInfo.enabled) {
     logError('EBAZ001', 'Bazarr integration disabled in config.json');
     return { triggered: 0, matched: 0, skipped: 0, errors: ['Bazarr integration is disabled in config.json'] };
@@ -290,6 +290,18 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   const untaggedCount = items.filter((i) => i.hasUntaggedSubtitles && i.missingLanguages.length === 0).length;
   noteProgress({ phase: 'bazarr', message: `Matching ${items.length} item(s) against Bazarr (${untaggedCount} with untagged subs)…` });
   
+  // Cooldown: skip items Bazarr was already triggered for within the last N hours —
+  // stops the scheduler from re-requesting the same titles every run while Bazarr's
+  // search queue churns. Override with forceFetch (body.forceFetch on /api/scan).
+  const cooldownHours = Math.max(0, Number((cfg.arr && cfg.arr.fetchCooldownHours) ?? 24));
+  const recentIds = (forceFetch || cooldownHours <= 0 || !db)
+    ? new Set()
+    : dbStore.recentlyTriggeredItemIds(db, cooldownHours);
+  let cooldownSkipped = 0;
+  if (recentIds.size) {
+    noteProgress({ phase: 'bazarr', message: `${recentIds.size} item(s) already triggered in the last ${cooldownHours}h — cooldown.` });
+  }
+
   let triggered = 0, matched = 0, skipped = 0;
   const errors = [];
   const notInBazarr = [];
@@ -312,6 +324,7 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
         });
         return;
       }
+      if (recentIds.has(item.id)) { cooldownSkipped++; return; }
       matched++;
       try {
         const res = await bazarr.download({
@@ -353,11 +366,12 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
     bazarrProgress.total = items.length;
     bazarrProgress.triggered = triggered;
     bazarrProgress.matched = matched;
+    bazarrProgress.cooldown = cooldownSkipped;
     bazarrProgress.errors = errors.length;
     noteProgress({ phase: 'bazarr', message: `Triggered ${triggered}/${done} subtitle downloads…` });
   }
   
-  noteProgress({ phase: 'bazarr', message: `Done: ${triggered} triggered, ${skipped} not in Bazarr, ${errors.length} errors` });
+  noteProgress({ phase: 'bazarr', message: `Done: ${triggered} triggered, ${cooldownSkipped} on cooldown, ${skipped} not in Bazarr, ${errors.length} errors` });
   if (downloadLog.length && db) {
     try {
       const logged = dbStore.recordDownloads(db, state.lastScanId, downloadLog);
@@ -370,12 +384,13 @@ async function fetchSubtitles(libraryType = null, onlyUntagged = false) {
   bazarrProgress.total = items.length;
   bazarrProgress.triggered = triggered;
   bazarrProgress.matched = matched;
+  bazarrProgress.cooldown = cooldownSkipped;
   bazarrProgress.errors = errors.length;
   bazarrProgress.notInBazarr = notInBazarr.slice(0, 200);
   bazarrProgress.notInBazarrTotal = notInBazarr.length;
   
   return {
-    triggered, matched, skipped,
+    triggered, matched, skipped, cooldown: cooldownSkipped, cooldownHours,
     errors: errors.slice(0, 20),
     notInBazarr: notInBazarr.slice(0, 200),
     notInBazarrTotal: notInBazarr.length,
@@ -530,7 +545,7 @@ const server = http.createServer(async (req, res) => {
       // If fetchSubtitles is true, trigger Bazarr to fetch missing subs
       let fetchResult = null;
       if (body.fetchSubtitles) {
-        fetchResult = await fetchSubtitles(body.libraryType, body.onlyUntagged === true);
+        fetchResult = await fetchSubtitles(body.libraryType, body.onlyUntagged === true, body.forceFetch === true);
         // Re-scan after fetching to update coverage
         if (fetchResult.triggered > 0) {
           noteProgress({ phase: 'rescan', message: 'Re-scanning after subtitle fetch…' });

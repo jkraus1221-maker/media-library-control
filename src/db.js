@@ -239,6 +239,19 @@ function languageHistory(db, limit = 12) {
                      GROUP BY s.id, l.code ORDER BY s.id DESC, missing DESC`).all(limit);
 }
 
+/** Item ids that Bazarr was triggered for within the last `hours` hours (ok attempts).
+ *  Used by the fetch cooldown so scheduled runs don't re-trigger the same titles forever. */
+function recentlyTriggeredItemIds(db, hours = 24) {
+  if (!db) return new Set();
+  const h = Math.max(1, Math.floor(Number(hours) || 24));
+  const rows = db
+    .prepare(
+      "SELECT DISTINCT item_id FROM downloads WHERE ok = 1 AND ran_at >= datetime('now', ?)"
+    )
+    .all(`-${h} hours`);
+  return new Set(rows.map((r) => r.item_id));
+}
+
 /** Keep the database small: delete scans older than the newest N. */
 function pruneScans(db, keep = 30) {
   if (!db) return 0;
@@ -274,6 +287,7 @@ module.exports = {
   openDb,
   saveScan,
   recordDownloads,
+  recentlyTriggeredItemIds,
   listScans,
   coverageTrend,
   queryItems,
