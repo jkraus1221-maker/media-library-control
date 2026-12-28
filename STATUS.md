@@ -679,3 +679,20 @@ so the on-disk cross-check works (same pattern as `downloadRemap` for downloads)
   NOT logged as attempts. `POST /api/scan` accepts `forceFetch:true` to bypass; the
   scheduler never bypasses. With triggered=0 the post-fetch re-scan is skipped too, so a
   scheduled cycle is now one scan instead of two.
+
+## 2026-12-28 — client allowlist groundwork (issue 4, step 1: observe mode)
+- Audit finding: media-library-control is NOT in Authentik at all — the authentik DB has 30
+  proxy providers (sonarr, radarr, bazarr, budget, gitea, …) and none targets
+  10.10.1.165:4311; no application entry or property mapping either. The app has been
+  accessed directly, bypassing Authentik on both LAN and public sides.
+- New config keys under `server`: `allowFrom` (list of IPs or IPv4 CIDRs) and
+  `enforceAllowFrom`. Observe mode (enforce false/unset): unknown clients are served but
+  logged once as ESEC001 so the real allowlist can be discovered. Enforce mode: 403 for
+  anything not listed. Key absent: behavior unchanged.
+- Production now runs OBSERVE mode with `allowFrom: ["127.0.0.1","10.10.1.170"]`
+  (on-box + MCP/agent host). MCP, CLI and agent deploys are unaffected in both modes.
+- Sandbox verified: enforce+unknown=403, exact IP allowed, CIDR allowed, observe logs
+  ESEC001 while still serving, absent key = unchanged.
+- Next step (James, Authentik side): register the app as a `forward_single` proxy provider
+  (internal `http://10.10.1.165:4311`, external e.g. `https://media.kraushouse.uk`, policy
+  like the other apps). Once observe mode logs the proxy's source IP, flip

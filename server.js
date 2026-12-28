@@ -470,11 +470,61 @@ async function readBody(req) {
   try { return JSON.parse(raw); } catch { return {}; }
 }
 
+// --- Client allowlist (server.allowFrom / server.enforceAllowFrom) -----------------
+// The app is intended to be fronted by Authentik; direct hits on 0.0.0.0:4311 bypass
+// it. This restricts the HTTP layer to known clients: the Authentik proxy, this box,
+// and the MCP/agent host. Entries are plain IPs or IPv4 CIDRs.
+// enforceAllowFrom false/unset = OBSERVE mode: unknown clients are still served but
+// each is logged once (ESEC001) so the real allowlist can be discovered before
+// switching enforcement on. No allowList key = behavior unchanged.
+function normalizeClientIp(ip) {
+  if (!ip) return '';
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  return ip === '::1' ? '127.0.0.1' : ip;
+}
+function ipInCidr(ip, cidr) {
+  if (!cidr.includes('/')) return ip === cidr;
+  const [net, bitsRaw] = cidr.split('/');
+  const bits = Number(bitsRaw);
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const a = ip.split('.').map(Number);
+  const b = net.split('.').map(Number);
+  if (a.length !== 4 || b.length !== 4) return false;
+  if (a.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  if (b.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+  const ia = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0;
+  const ib = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+  return (ia & mask) === (ib & mask);
+}
+const observedClients = new Set();
+function clientGate(req, res) {
+  const serverCfg = (cfg && cfg.server) || {};
+  const list = Array.isArray(serverCfg.allowFrom)
+    ? serverCfg.allowFrom.filter((x) => typeof x === 'string' && x)
+    : [];
+  if (!list.length) return true;
+  const ip = normalizeClientIp(req.socket.remoteAddress);
+  if (list.some((entry) => ipInCidr(ip, entry))) return true;
+  const enforce = serverCfg.enforceAllowFrom === true;
+  if (!observedClients.has(ip)) {
+    observedClients.add(ip);
+    logError('ESEC001', `Client ${ip} ${enforce ? 'BLOCKED' : 'observed (observe mode)'} — not in server.allowFrom`, { path: req.url });
+  }
+  if (enforce) {
+    send(res, 403, { error: 'Forbidden: client IP not in server.allowFrom' });
+    return false;
+  }
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
 
   try {
+    if (!clientGate(req, res)) return;
+
     if (p === '/' ) return serveStatic(res, 'index.html');
     if (p === '/app.js' || p === '/style.css') return serveStatic(res, p.slice(1));
 
